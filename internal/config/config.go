@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,11 @@ type Config struct {
 	AllowLiveTrading bool
 	Database         Database
 	JWT              JWTConfig
+	MetaTrader5      MetaTrader5Config
+}
+
+type MetaTrader5Config struct {
+	CredentialsKey string
 }
 
 type Database struct {
@@ -94,6 +100,9 @@ func Load() (*Config, error) {
 			Secret:         getEnv("JWT_SECRET", ""),
 			AccessTokenTTL: jwtTtl,
 		},
+		MetaTrader5: MetaTrader5Config{
+			CredentialsKey: getEnv("MT5_CREDENTIALS_KEY", ""),
+		},
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -142,6 +151,29 @@ func (c *Config) Validate() error {
 
 	if c.JWT.AccessTokenTTL <= 0 {
 		return fmt.Errorf("JWT_ACCESS_TOKEN_TTL must be greater than 0")
+	}
+
+	if err := c.validateMetaTrader5(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (c *Config) validateMetaTrader5() error {
+	if strings.TrimSpace(c.MetaTrader5.CredentialsKey) == "" {
+		return fmt.Errorf("MT5_CREDENTIALS_KEY is required")
+	}
+
+	key, err := base64.StdEncoding.DecodeString(
+		strings.TrimSpace(c.MetaTrader5.CredentialsKey),
+	)
+	if err != nil {
+		return fmt.Errorf("MT5_CREDENTIALS_KEY must be base64 encoded: %w", err)
+	}
+
+	if len(key) != 32 {
+		return fmt.Errorf("MT5_CREDENTIALS_KEY must decode to 32 bytes")
 	}
 
 	return nil

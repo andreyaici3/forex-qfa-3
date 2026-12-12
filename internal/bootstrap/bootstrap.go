@@ -15,6 +15,10 @@ import (
 	"github.com/andreyaici3/forex-qfa-3/internal/database"
 	"github.com/andreyaici3/forex-qfa-3/internal/http"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
+	mt5Cipher "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/cipher"
+	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
+	mt5Repository "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/repository"
+	mt5Service "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -68,9 +72,19 @@ func Initialize() (*Container, error) {
 		cfg.JWT.AccessTokenTTL,
 	)
 
+	mt5CipherSvc, err := mt5Cipher.New(cfg.MetaTrader5.CredentialsKey)
+	if err != nil {
+		return nil, fmt.Errorf("initialize metatrader credential cipher: %w", err)
+	}
+
+	accountRepository := mt5Repository.NewPostgresAccountRepository(db)
+	accountSvc := mt5Service.NewAccountService(accountRepository, mt5CipherSvc)
+	accountHdl := mt5Handler.NewAccountHandler(accountSvc)
+
 	httpRouter := http.NewRouter(
 		authHdl,
 		authMW,
+		accountHdl,
 	)
 
 	engine := httpRouter.Setup()

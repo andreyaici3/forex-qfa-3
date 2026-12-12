@@ -110,11 +110,29 @@ func TestRegisterShortPassword(t *testing.T) {
 	_, err := authService.Register(context.Background(), RegisterInput{
 		Name:     "Andrey",
 		Email:    "andrey@example.com",
-		Password: "short",
+		Password: "short12",
 	})
 
 	if !errors.Is(err, ErrPasswordTooShort) {
 		t.Fatalf("expected ErrPasswordTooShort, got %v", err)
+	}
+}
+
+func TestRegisterPasswordAtMinimumLength(t *testing.T) {
+	repo := newMockUserRepository()
+	authService := NewAuthService(repo)
+
+	user, err := authService.Register(context.Background(), RegisterInput{
+		Name:     "Andrey",
+		Email:    "andrey@example.com",
+		Password: "12345678",
+	})
+	if err != nil {
+		t.Fatalf("expected 8-character password to be accepted, got %v", err)
+	}
+
+	if user.PasswordHash == "" {
+		t.Fatal("expected password to be hashed")
 	}
 }
 

@@ -19,7 +19,7 @@ var (
 	ErrEmailInvalid       = errors.New("email is invalid")
 	ErrEmailAlreadyExists = errors.New("email already registered")
 	ErrPasswordRequired   = errors.New("password is required")
-	ErrPasswordTooShort   = errors.New("password must be at least 12 characters")
+	ErrPasswordTooShort   = errors.New("password must be at least 8 characters")
 	ErrPasswordTooLong    = errors.New("password must not exceed 128 bytes")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 )
@@ -72,7 +72,7 @@ func (s *AuthService) Register(
 		return nil, ErrPasswordRequired
 	}
 
-	if utf8.RuneCountInString(input.Password) < 12 {
+	if utf8.RuneCountInString(input.Password) < 8 {
 		return nil, ErrPasswordTooShort
 	}
 

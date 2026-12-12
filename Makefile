@@ -1,4 +1,4 @@
-.PHONY: migrate-create migrate-up migrate-down migrate-version swagger
+.PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force
 
 # Load database credentials and safely build connection URL
 define DB_MIGRATE
@@ -36,3 +36,10 @@ migrate-version:
 
 swagger:
 	swag init -g cmd/api/main.go --parseInternal -o docs
+
+migrate-force:
+	@if [ -z "$(version)" ]; then \
+		echo "Usage: make migrate-force version=1"; \
+		exit 1; \
+	fi
+	$(call DB_MIGRATE,force $(version))

@@ -6,6 +6,7 @@ import (
 	authHandler "github.com/andreyaici3/forex-qfa-3/internal/auth/handler"
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
+	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -14,15 +15,18 @@ import (
 type Router struct {
 	authHandler    *authHandler.AuthHandler
 	authMiddleware *authMiddleware.AuthMiddleware
+	accountHandler *mt5Handler.AccountHandler
 }
 
 func NewRouter(
 	authHandler *authHandler.AuthHandler,
 	authMiddleware *authMiddleware.AuthMiddleware,
+	accountHandler *mt5Handler.AccountHandler,
 ) *Router {
 	return &Router{
 		authHandler:    authHandler,
 		authMiddleware: authMiddleware,
+		accountHandler: accountHandler,
 	}
 }
 
@@ -43,6 +47,7 @@ func (r *Router) Setup() *gin.Engine {
 	api := router.Group("/api/v1")
 	{
 		r.registerAuthRoutes(api)
+		r.registerMetaTraderRoutes(api)
 	}
 
 	return router
@@ -61,6 +66,18 @@ func (r *Router) registerAuthRoutes(api *gin.RouterGroup) {
 		{
 			protected.GET("/me", r.me)
 		}
+	}
+}
+
+func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
+	accounts := api.Group("/metatrader/accounts")
+	accounts.Use(r.authMiddleware.Authenticate())
+	{
+		accounts.POST("", r.accountHandler.Create)
+		accounts.GET("", r.accountHandler.List)
+		accounts.GET("/:id", r.accountHandler.Get)
+		accounts.PUT("/:id", r.accountHandler.Update)
+		accounts.DELETE("/:id", r.accountHandler.Delete)
 	}
 }
 

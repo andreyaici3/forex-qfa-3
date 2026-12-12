@@ -79,6 +79,28 @@ func TestAuthMiddleware_Authenticate(t *testing.T) {
 			expectedRole:   model.RoleMember,
 		},
 		{
+			name:       "valid token with lowercase bearer scheme",
+			authHeader: "bearer valid-token",
+			claims: &token.Claims{
+				RegisteredClaims: jwtRegisteredClaims(userID.String()),
+				Role:             model.RoleMember,
+			},
+			expectedStatus: http.StatusOK,
+			expectedUserID: userID.String(),
+			expectedRole:   model.RoleMember,
+		},
+		{
+			name:       "raw token without scheme as sent by swagger ui",
+			authHeader: "valid-token",
+			claims: &token.Claims{
+				RegisteredClaims: jwtRegisteredClaims(userID.String()),
+				Role:             model.RoleMember,
+			},
+			expectedStatus: http.StatusOK,
+			expectedUserID: userID.String(),
+			expectedRole:   model.RoleMember,
+		},
+		{
 			name:           "missing authorization header",
 			authHeader:     "",
 			expectedStatus: http.StatusUnauthorized,
@@ -86,6 +108,11 @@ func TestAuthMiddleware_Authenticate(t *testing.T) {
 		{
 			name:           "invalid authorization scheme",
 			authHeader:     "Basic valid-token",
+			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:           "too many header parts",
+			authHeader:     "Bearer valid-token extra",
 			expectedStatus: http.StatusUnauthorized,
 		},
 		{

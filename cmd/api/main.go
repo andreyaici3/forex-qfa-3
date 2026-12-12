@@ -6,7 +6,7 @@
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
-// @description Enter: Bearer <your_access_token>
+// @description Send as "Bearer <token>". Swagger UI sends this value verbatim, so include the "Bearer " prefix here.
 package main
 
 import (

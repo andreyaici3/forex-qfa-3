@@ -33,15 +33,13 @@ func NewAuthMiddleware(tokenValidator TokenValidator) *AuthMiddleware {
 
 func (m *AuthMiddleware) Authenticate() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		parts := strings.Fields(authHeader)
-
-		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		tokenString, ok := bearerToken(c.GetHeader("Authorization"))
+		if !ok {
 			unauthorized(c)
 			return
 		}
 
-		claims, err := m.tokenValidator.Validate(parts[1])
+		claims, err := m.tokenValidator.Validate(tokenString)
 		if err != nil || claims == nil {
 			unauthorized(c)
 			return
@@ -72,6 +70,28 @@ func GetUserIdentity(c *gin.Context) (UserIdentity, bool) {
 
 	identity, ok := value.(UserIdentity)
 	return identity, ok
+}
+
+// bearerToken extracts the credentials from an Authorization header.
+//
+// It accepts both "Bearer <token>" and a bare "<token>". Swagger UI sends the
+// raw value for apiKey security schemes without adding the "Bearer" prefix, so
+// accepting both keeps the documented and manual clients working.
+func bearerToken(header string) (string, bool) {
+	parts := strings.Fields(header)
+
+	switch len(parts) {
+	case 1:
+		return parts[0], true
+	case 2:
+		if !strings.EqualFold(parts[0], "Bearer") {
+			return "", false
+		}
+
+		return parts[1], true
+	default:
+		return "", false
+	}
 }
 
 func unauthorized(c *gin.Context) {

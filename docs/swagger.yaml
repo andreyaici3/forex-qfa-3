@@ -11,6 +11,34 @@ definitions:
       user:
         $ref: '#/definitions/model.User'
     type: object
+  handler.CreateAccountRequest:
+    properties:
+      account_type:
+        enum:
+        - demo
+        - live
+        type: string
+      broker:
+        type: string
+      expires_at:
+        type: string
+      login:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+      server:
+        type: string
+    required:
+    - account_type
+    - broker
+    - expires_at
+    - login
+    - name
+    - password
+    - server
+    type: object
   handler.LoginRequest:
     properties:
       email:
@@ -34,6 +62,52 @@ definitions:
     - name
     - password
     type: object
+  handler.UpdateAccountRequest:
+    properties:
+      broker:
+        type: string
+      expires_at:
+        type: string
+      name:
+        type: string
+      password:
+        type: string
+    required:
+    - broker
+    - expires_at
+    - name
+    type: object
+  model.Account:
+    properties:
+      account_type:
+        $ref: '#/definitions/model.AccountType'
+      broker:
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      login:
+        type: string
+      name:
+        type: string
+      server:
+        type: string
+      updated_at:
+        type: string
+      user_id:
+        type: string
+    type: object
+  model.AccountType:
+    enum:
+    - demo
+    - live
+    type: string
+    x-enum-varnames:
+    - AccountTypeDemo
+    - AccountTypeLive
   model.Role:
     enum:
     - member
@@ -157,9 +231,217 @@ paths:
       summary: Register a new user
       tags:
       - Authentication
+  /api/v1/metatrader/accounts:
+    get:
+      description: List all MetaTrader accounts owned by the authenticated user.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.Account'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List MetaTrader accounts
+      tags:
+      - MetaTrader Accounts
+    post:
+      consumes:
+      - application/json
+      description: Store MetaTrader account credentials owned by the authenticated
+        user.
+      parameters:
+      - description: MetaTrader account payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.CreateAccountRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Account'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create a MetaTrader account
+      tags:
+      - MetaTrader Accounts
+  /api/v1/metatrader/accounts/{id}:
+    delete:
+      description: Delete a MetaTrader account owned by the authenticated user.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Delete a MetaTrader account
+      tags:
+      - MetaTrader Accounts
+    get:
+      description: Get one MetaTrader account owned by the authenticated user.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Account'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get a MetaTrader account
+      tags:
+      - MetaTrader Accounts
+    put:
+      consumes:
+      - application/json
+      description: Update editable fields of a MetaTrader account owned by the authenticated
+        user.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: MetaTrader account update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.UpdateAccountRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Account'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Update a MetaTrader account
+      tags:
+      - MetaTrader Accounts
 securityDefinitions:
   BearerAuth:
-    description: 'Enter: Bearer <your_access_token>'
+    description: Send as "Bearer <token>". Swagger UI sends this value verbatim, so
+      include the "Bearer " prefix here.
     in: header
     name: Authorization
     type: apiKey
