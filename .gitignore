@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+
+*.log
+tmp/
+bin/
+dist/
+
+.idea/
+.vscode/
+
+coverage.out
