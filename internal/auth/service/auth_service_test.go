@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
+	"github.com/google/uuid"
 )
 
 type mockUserRepository struct {
@@ -35,7 +36,7 @@ func (r *mockUserRepository) FindByEmail(
 
 func (r *mockUserRepository) FindByID(
 	ctx context.Context,
-	id string,
+	id uuid.UUID,
 ) (*model.User, error) {
 	return nil, nil
 }

@@ -11,6 +11,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const userColumns = `
+	id,
+	name,
+	email,
+	password_hash,
+	role,
+	created_at,
+	updated_at
+`
+
 type postgresUserRepository struct {
 	db *pgxpool.Pool
 }
@@ -33,8 +43,7 @@ func (r *postgresUserRepository) Create(
 			email,
 			password_hash,
 			role
-		)
-		VALUES ($1, $2, $3, $4)
+		) VALUES ($1,$2,$3,$4)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -54,6 +63,7 @@ func (r *postgresUserRepository) Create(
 	if err != nil {
 		return fmt.Errorf("create user: %w", err)
 	}
+
 	return nil
 }
 
@@ -62,31 +72,13 @@ func (r *postgresUserRepository) FindByEmail(
 	email string,
 ) (*model.User, error) {
 	query := `
-		SELECT
-			id,
-			name,
-			email,
-			password_hash,
-			role,
-			created_at,
-			updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE LOWER(email) = LOWER($1)
 		LIMIT 1
 	`
 
-	var user model.User
-
-	err := r.db.QueryRow(ctx, query, email).Scan(
-		&user.ID,
-		&user.Name,
-		&user.Email,
-		&user.PasswordHash,
-		&user.Role,
-		&user.CreatedAt,
-		&user.UpdatedAt,
-	)
-
+	user, err := scanUser(r.db.QueryRow(ctx, query, email))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -95,35 +87,40 @@ func (r *postgresUserRepository) FindByEmail(
 		return nil, fmt.Errorf("find user by email: %w", err)
 	}
 
-	return &user, nil
+	return user, nil
 }
 
 func (r *postgresUserRepository) FindByID(
 	ctx context.Context,
-	id string,
+	id uuid.UUID,
 ) (*model.User, error) {
-	userID, err := uuid.Parse(id)
-	if err != nil {
-		return nil, fmt.Errorf("invalid user ID: %w", err)
-	}
-
 	query := `
-		SELECT
-			id,
-			name,
-			email,
-			password_hash,
-			role,
-			created_at,
-			updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE id = $1
 		LIMIT 1
 	`
 
+	user, err := scanUser(r.db.QueryRow(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("find user by ID: %w", err)
+	}
+
+	return user, nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanUser(row rowScanner) (*model.User, error) {
 	var user model.User
 
-	err = r.db.QueryRow(ctx, query, userID).Scan(
+	err := row.Scan(
 		&user.ID,
 		&user.Name,
 		&user.Email,
@@ -132,13 +129,8 @@ func (r *postgresUserRepository) FindByID(
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
-
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-
-		return nil, fmt.Errorf("find user by ID: %w", err)
+		return nil, err
 	}
 
 	return &user, nil

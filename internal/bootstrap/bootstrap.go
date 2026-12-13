@@ -11,6 +11,9 @@ import (
 	authRepository "github.com/andreyaici3/forex-qfa-3/internal/auth/repository"
 	authService "github.com/andreyaici3/forex-qfa-3/internal/auth/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/token"
+	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
+	channelRepository "github.com/andreyaici3/forex-qfa-3/internal/channel/repository"
+	channelService "github.com/andreyaici3/forex-qfa-3/internal/channel/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/config"
 	"github.com/andreyaici3/forex-qfa-3/internal/database"
 	"github.com/andreyaici3/forex-qfa-3/internal/http"
@@ -81,10 +84,15 @@ func Initialize() (*Container, error) {
 	accountSvc := mt5Service.NewAccountService(accountRepository, mt5CipherSvc)
 	accountHdl := mt5Handler.NewAccountHandler(accountSvc)
 
+	channelRepo := channelRepository.NewPostgresChannelRepository(db)
+	channelSvc := channelService.NewChannelService(channelRepo)
+	channelHdl := channelHandler.NewChannelHandler(channelSvc)
+
 	httpRouter := http.NewRouter(
 		authHdl,
 		authMW,
 		accountHdl,
+		channelHdl,
 	)
 
 	engine := httpRouter.Setup()

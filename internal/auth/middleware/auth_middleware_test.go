@@ -171,6 +171,72 @@ func TestAuthMiddleware_Authenticate(t *testing.T) {
 	}
 }
 
+func TestAuthMiddleware_RequireRole(t *testing.T) {
+	userID := uuid.New()
+
+	tests := []struct {
+		name           string
+		role           model.Role
+		expectedStatus int
+	}{
+		{name: "admin allowed", role: model.RoleAdmin, expectedStatus: http.StatusOK},
+		{name: "member forbidden", role: model.RoleMember, expectedStatus: http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			validator := &mockTokenValidator{
+				claims: &token.Claims{
+					RegisteredClaims: jwtRegisteredClaims(userID.String()),
+					Role:             tt.role,
+				},
+			}
+
+			gin.SetMode(gin.TestMode)
+
+			router := gin.New()
+			authMiddleware := NewAuthMiddleware(validator)
+
+			router.GET("/admin",
+				authMiddleware.Authenticate(),
+				authMiddleware.RequireRole(model.RoleAdmin),
+				func(c *gin.Context) {
+					c.Status(http.StatusOK)
+				},
+			)
+
+			req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+			req.Header.Set("Authorization", "Bearer valid-token")
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+
+			require.Equal(t, tt.expectedStatus, recorder.Code)
+		})
+	}
+}
+
+func TestAuthMiddleware_RequireRoleWithoutIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	authMiddleware := NewAuthMiddleware(&mockTokenValidator{})
+
+	router.GET("/admin",
+		authMiddleware.RequireRole(model.RoleAdmin),
+		func(c *gin.Context) {
+			c.Status(http.StatusOK)
+		},
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+}
+
 func jwtRegisteredClaims(subject string) jwt.RegisteredClaims {
 	return jwt.RegisteredClaims{
 		Subject: subject,

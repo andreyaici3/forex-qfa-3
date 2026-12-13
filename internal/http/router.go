@@ -5,6 +5,8 @@ import (
 
 	authHandler "github.com/andreyaici3/forex-qfa-3/internal/auth/handler"
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
+	authModel "github.com/andreyaici3/forex-qfa-3/internal/auth/model"
+	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	"github.com/gin-gonic/gin"
@@ -16,17 +18,20 @@ type Router struct {
 	authHandler    *authHandler.AuthHandler
 	authMiddleware *authMiddleware.AuthMiddleware
 	accountHandler *mt5Handler.AccountHandler
+	channelHandler *channelHandler.ChannelHandler
 }
 
 func NewRouter(
 	authHandler *authHandler.AuthHandler,
 	authMiddleware *authMiddleware.AuthMiddleware,
 	accountHandler *mt5Handler.AccountHandler,
+	channelHandler *channelHandler.ChannelHandler,
 ) *Router {
 	return &Router{
 		authHandler:    authHandler,
 		authMiddleware: authMiddleware,
 		accountHandler: accountHandler,
+		channelHandler: channelHandler,
 	}
 }
 
@@ -48,6 +53,7 @@ func (r *Router) Setup() *gin.Engine {
 	{
 		r.registerAuthRoutes(api)
 		r.registerMetaTraderRoutes(api)
+		r.registerChannelRoutes(api)
 	}
 
 	return router
@@ -78,6 +84,21 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 		accounts.GET("/:id", r.accountHandler.Get)
 		accounts.PUT("/:id", r.accountHandler.Update)
 		accounts.DELETE("/:id", r.accountHandler.Delete)
+	}
+}
+
+func (r *Router) registerChannelRoutes(api *gin.RouterGroup) {
+	channels := api.Group("/channels")
+	channels.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		channels.POST("", r.channelHandler.Create)
+		channels.GET("", r.channelHandler.List)
+		channels.GET("/:id", r.channelHandler.Get)
+		channels.PUT("/:id", r.channelHandler.Update)
+		channels.DELETE("/:id", r.channelHandler.Delete)
 	}
 }
 

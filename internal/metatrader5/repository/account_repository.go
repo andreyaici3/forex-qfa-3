@@ -14,3 +14,5 @@ type AccountRepository interface {
 	Update(ctx context.Context, account *model.Account) error
 	Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) (bool, error)
 }
+
+var _ AccountRepository = (*postgresAccountRepository)(nil)

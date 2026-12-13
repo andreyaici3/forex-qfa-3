@@ -62,6 +62,30 @@ func (m *AuthMiddleware) Authenticate() gin.HandlerFunc {
 	}
 }
 
+// RequireRole aborts the request unless the authenticated user holds one of the
+// given roles. It must be registered after Authenticate.
+func (m *AuthMiddleware) RequireRole(roles ...model.Role) gin.HandlerFunc {
+	allowed := make(map[model.Role]struct{}, len(roles))
+	for _, role := range roles {
+		allowed[role] = struct{}{}
+	}
+
+	return func(c *gin.Context) {
+		identity, exists := GetUserIdentity(c)
+		if !exists {
+			unauthorized(c)
+			return
+		}
+
+		if _, ok := allowed[identity.Role]; !ok {
+			forbidden(c)
+			return
+		}
+
+		c.Next()
+	}
+}
+
 func GetUserIdentity(c *gin.Context) (UserIdentity, bool) {
 	value, exists := c.Get(userIdentityKey)
 	if !exists {
@@ -97,5 +121,11 @@ func bearerToken(header string) (string, bool) {
 func unauthorized(c *gin.Context) {
 	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 		"message": "unauthorized",
+	})
+}
+
+func forbidden(c *gin.Context) {
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+		"message": "forbidden",
 	})
 }
