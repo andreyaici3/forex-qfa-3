@@ -1,12 +1,15 @@
 package http
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
 
 	authHandler "github.com/andreyaici3/forex-qfa-3/internal/auth/handler"
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	authModel "github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
+	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	"github.com/gin-gonic/gin"
@@ -19,6 +22,7 @@ type Router struct {
 	authMiddleware *authMiddleware.AuthMiddleware
 	accountHandler *mt5Handler.AccountHandler
 	channelHandler *channelHandler.ChannelHandler
+	logger         *slog.Logger
 }
 
 func NewRouter(
@@ -26,20 +30,37 @@ func NewRouter(
 	authMiddleware *authMiddleware.AuthMiddleware,
 	accountHandler *mt5Handler.AccountHandler,
 	channelHandler *channelHandler.ChannelHandler,
+	logger *slog.Logger,
 ) *Router {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	return &Router{
 		authHandler:    authHandler,
 		authMiddleware: authMiddleware,
 		accountHandler: accountHandler,
 		channelHandler: channelHandler,
+		logger:         logger,
 	}
 }
 
 func (r *Router) Setup() *gin.Engine {
+	// Gin's debug banner and per-route dumps bypass the structured logger, so
+	// keep gin quiet and let the application logger own all output.
+	gin.SetMode(gin.ReleaseMode)
+	gin.DefaultWriter = io.Discard
+	gin.DefaultErrorWriter = io.Discard
+
 	router := gin.New()
 
-	// Global middleware
-	router.Use(gin.Recovery())
+	// Global middleware. RequestID runs first so every later log line and the
+	// access log carry the same request_id.
+	router.Use(
+		httpMiddleware.RequestID(r.logger),
+		httpMiddleware.RequestLogger(r.logger),
+		httpMiddleware.Recovery(),
+	)
 
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 

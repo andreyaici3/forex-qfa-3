@@ -9,6 +9,7 @@ import (
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
+	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/gin-gonic/gin"
 )
 
@@ -170,18 +171,38 @@ func (h *AuthHandler) handleRegisterError(c *gin.Context, err error) {
 		response.BadRequest(c, err.Error())
 
 	case errors.Is(err, service.ErrEmailAlreadyExists):
+		logging.FromContext(c.Request.Context()).Warn(
+			"registration rejected",
+			"reason", err.Error(),
+		)
+
 		response.Conflict(c, err.Error())
 
 	default:
+		logging.FromContext(c.Request.Context()).Error(
+			"failed to register user",
+			"error", err,
+		)
+
 		response.InternalServerError(c, "failed to register user")
 	}
 }
 
 func (h *AuthHandler) handleLoginError(c *gin.Context, err error) {
 	if errors.Is(err, service.ErrInvalidCredentials) {
+		logging.FromContext(c.Request.Context()).Warn(
+			"login rejected",
+			"reason", "invalid credentials",
+		)
+
 		response.Unauthorized(c, "invalid email or password")
 		return
 	}
+
+	logging.FromContext(c.Request.Context()).Error(
+		"failed to login",
+		"error", err,
+	)
 
 	response.InternalServerError(c, "failed to login")
 }

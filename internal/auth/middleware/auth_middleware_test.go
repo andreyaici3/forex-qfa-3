@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,7 +34,7 @@ func setupRouter(validator TokenValidator) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	authMiddleware := NewAuthMiddleware(validator)
+	authMiddleware := NewAuthMiddleware(validator, testLogger())
 
 	router.GET("/protected",
 		authMiddleware.Authenticate(),
@@ -195,7 +197,7 @@ func TestAuthMiddleware_RequireRole(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 
 			router := gin.New()
-			authMiddleware := NewAuthMiddleware(validator)
+			authMiddleware := NewAuthMiddleware(validator, testLogger())
 
 			router.GET("/admin",
 				authMiddleware.Authenticate(),
@@ -220,7 +222,7 @@ func TestAuthMiddleware_RequireRoleWithoutIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	authMiddleware := NewAuthMiddleware(&mockTokenValidator{})
+	authMiddleware := NewAuthMiddleware(&mockTokenValidator{}, testLogger())
 
 	router.GET("/admin",
 		authMiddleware.RequireRole(model.RoleAdmin),
@@ -235,6 +237,10 @@ func TestAuthMiddleware_RequireRoleWithoutIdentity(t *testing.T) {
 	router.ServeHTTP(recorder, req)
 
 	require.Equal(t, http.StatusUnauthorized, recorder.Code)
+}
+
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
 func jwtRegisteredClaims(subject string) jwt.RegisteredClaims {

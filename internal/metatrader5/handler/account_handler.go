@@ -8,6 +8,7 @@ import (
 
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
+	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
 	"github.com/gin-gonic/gin"
@@ -99,6 +100,11 @@ func (h *AccountHandler) Create(c *gin.Context) {
 		h.handleAccountError(c, err)
 		return
 	}
+
+	logging.FromContext(c.Request.Context()).Info(
+		"metatrader account created",
+		"account_id", account.ID,
+	)
 
 	response.Success(c, http.StatusCreated, "MetaTrader account created successfully", account)
 }
@@ -221,6 +227,11 @@ func (h *AccountHandler) Update(c *gin.Context) {
 		return
 	}
 
+	logging.FromContext(c.Request.Context()).Info(
+		"metatrader account updated",
+		"account_id", account.ID,
+	)
+
 	response.Success(c, http.StatusOK, "MetaTrader account updated successfully", account)
 }
 
@@ -256,6 +267,11 @@ func (h *AccountHandler) Delete(c *gin.Context) {
 		h.handleAccountError(c, err)
 		return
 	}
+
+	logging.FromContext(c.Request.Context()).Info(
+		"metatrader account deleted",
+		"account_id", accountID,
+	)
 
 	response.Success(c, http.StatusOK, "MetaTrader account deleted successfully", nil)
 }
@@ -298,12 +314,22 @@ func (h *AccountHandler) handleAccountError(c *gin.Context, err error) {
 		response.BadRequest(c, err.Error())
 
 	case errors.Is(err, service.ErrAccountAlreadyExists):
+		logging.FromContext(c.Request.Context()).Warn(
+			"metatrader account conflict",
+			"reason", err.Error(),
+		)
+
 		response.Conflict(c, err.Error())
 
 	case errors.Is(err, service.ErrAccountNotFound):
 		response.NotFound(c, err.Error())
 
 	default:
+		logging.FromContext(c.Request.Context()).Error(
+			"failed to process metatrader account",
+			"error", err,
+		)
+
 		response.InternalServerError(c, "failed to process metatrader account")
 	}
 }

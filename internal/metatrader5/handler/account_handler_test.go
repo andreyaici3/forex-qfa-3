@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -98,7 +100,7 @@ func setupAccountRouter(t *testing.T, useCase AccountUseCase) *gin.Engine {
 	handler := NewAccountHandler(useCase)
 	middleware := authMiddleware.NewAuthMiddleware(&staticValidator{
 		userID: uuid.New(),
-	})
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	accounts := router.Group("/api/v1/metatrader/accounts")
 	accounts.Use(middleware.Authenticate())

@@ -1,11 +1,13 @@
 package middleware
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/token"
+	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -23,11 +25,20 @@ type UserIdentity struct {
 
 type AuthMiddleware struct {
 	tokenValidator TokenValidator
+	logger         *slog.Logger
 }
 
-func NewAuthMiddleware(tokenValidator TokenValidator) *AuthMiddleware {
+func NewAuthMiddleware(
+	tokenValidator TokenValidator,
+	logger *slog.Logger,
+) *AuthMiddleware {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
 	return &AuthMiddleware{
 		tokenValidator: tokenValidator,
+		logger:         logger,
 	}
 }
 
@@ -35,19 +46,22 @@ func (m *AuthMiddleware) Authenticate() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tokenString, ok := bearerToken(c.GetHeader("Authorization"))
 		if !ok {
-			unauthorized(c)
+			m.reject(c, "missing or malformed authorization header")
+
 			return
 		}
 
 		claims, err := m.tokenValidator.Validate(tokenString)
 		if err != nil || claims == nil {
-			unauthorized(c)
+			m.reject(c, "invalid token", "error", err)
+
 			return
 		}
 
 		userID, err := uuid.Parse(claims.Subject)
 		if err != nil {
-			unauthorized(c)
+			m.reject(c, "invalid subject claim", "error", err)
+
 			return
 		}
 
@@ -56,10 +70,30 @@ func (m *AuthMiddleware) Authenticate() gin.HandlerFunc {
 			Role:   claims.Role,
 		}
 
+		ctx := logging.WithUserID(c.Request.Context(), userID.String())
+		c.Request = c.Request.WithContext(ctx)
+
 		c.Set(userIdentityKey, identity)
 
 		c.Next()
 	}
+}
+
+// reject logs a denied authentication attempt and aborts with 401. The error
+// detail is logged but never exposed to the client.
+func (m *AuthMiddleware) reject(c *gin.Context, reason string, attrs ...any) {
+	fields := []any{
+		"reason", reason,
+		"method", c.Request.Method,
+		"path", c.Request.URL.Path,
+		"client_ip", c.ClientIP(),
+	}
+
+	fields = append(fields, attrs...)
+
+	logging.FromContext(c.Request.Context()).Warn("authentication rejected", fields...)
+
+	unauthorized(c)
 }
 
 // RequireRole aborts the request unless the authenticated user holds one of the
@@ -78,6 +112,15 @@ func (m *AuthMiddleware) RequireRole(roles ...model.Role) gin.HandlerFunc {
 		}
 
 		if _, ok := allowed[identity.Role]; !ok {
+			logging.FromContext(c.Request.Context()).Warn(
+				"authorization rejected",
+				"reason", "insufficient role",
+				"role", identity.Role,
+				"user_id", identity.UserID,
+				"method", c.Request.Method,
+				"path", c.Request.URL.Path,
+			)
+
 			forbidden(c)
 			return
 		}

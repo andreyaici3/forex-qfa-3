@@ -10,6 +10,7 @@ import (
 	"github.com/andreyaici3/forex-qfa-3/internal/channel/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/channel/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
+	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -91,6 +92,12 @@ func (h *ChannelHandler) Create(c *gin.Context) {
 		h.handleChannelError(c, err)
 		return
 	}
+
+	logging.FromContext(c.Request.Context()).Info(
+		"channel created",
+		"channel_id", channel.ID,
+		"slug", channel.Slug,
+	)
 
 	response.Success(c, http.StatusCreated, "channel created successfully", channel)
 }
@@ -208,6 +215,13 @@ func (h *ChannelHandler) Update(c *gin.Context) {
 		return
 	}
 
+	logging.FromContext(c.Request.Context()).Info(
+		"channel updated",
+		"channel_id", channel.ID,
+		"slug", channel.Slug,
+		"is_active", channel.IsActive,
+	)
+
 	response.Success(c, http.StatusOK, "channel updated successfully", channel)
 }
 
@@ -238,6 +252,11 @@ func (h *ChannelHandler) Delete(c *gin.Context) {
 		h.handleChannelError(c, err)
 		return
 	}
+
+	logging.FromContext(c.Request.Context()).Info(
+		"channel deleted",
+		"channel_id", channelID,
+	)
 
 	response.Success(c, http.StatusOK, "channel deleted successfully", nil)
 }
@@ -291,12 +310,22 @@ func (h *ChannelHandler) handleChannelError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrSlugAlreadyExists),
 		errors.Is(err, service.ErrTelegramIDAlreadyExists):
 
+		logging.FromContext(c.Request.Context()).Warn(
+			"channel conflict",
+			"reason", err.Error(),
+		)
+
 		response.Conflict(c, err.Error())
 
 	case errors.Is(err, service.ErrChannelNotFound):
 		response.NotFound(c, err.Error())
 
 	default:
+		logging.FromContext(c.Request.Context()).Error(
+			"failed to process channel",
+			"error", err,
+		)
+
 		response.InternalServerError(c, "failed to process channel")
 	}
 }

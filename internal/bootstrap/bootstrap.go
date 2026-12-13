@@ -76,7 +76,7 @@ func Initialize() (*Container, error) {
 
 	userRepository := authRepository.NewPostgresUserRepository(db)
 	authSvc := authService.NewAuthService(userRepository)
-	authMW := authMiddleware.NewAuthMiddleware(jwtManager)
+	authMW := authMiddleware.NewAuthMiddleware(jwtManager, logger)
 
 	authHdl := authHandler.NewAuthHandler(
 		authSvc,
@@ -102,6 +102,7 @@ func Initialize() (*Container, error) {
 		authMW,
 		accountHdl,
 		channelHdl,
+		logger,
 	)
 
 	engine := httpRouter.Setup()
