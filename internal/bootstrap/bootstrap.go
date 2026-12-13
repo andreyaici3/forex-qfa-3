@@ -60,6 +60,15 @@ func Initialize() (*Container, error) {
 		"min_connections", cfg.Database.MinConns,
 	)
 
+	if cfg.Database.AutoMigrate {
+		if err := database.Migrate(ctx, db); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("run database migrations: %w", err)
+		}
+
+		logger.Info("database migrations applied")
+	}
+
 	jwtManager, err := token.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTokenTTL)
 	if err != nil {
 		return nil, fmt.Errorf("initialize JWT manager: %w", err)

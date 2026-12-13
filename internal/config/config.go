@@ -23,14 +23,15 @@ type MetaTrader5Config struct {
 }
 
 type Database struct {
-	Host     string
-	Port     int
-	User     string
-	Pass     string
-	SSLMode  string
-	Name     string
-	MaxConns int32
-	MinConns int32
+	Host        string
+	Port        int
+	User        string
+	Pass        string
+	SSLMode     string
+	Name        string
+	MaxConns    int32
+	MinConns    int32
+	AutoMigrate bool
 }
 
 type JWTConfig struct {
@@ -66,6 +67,11 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	autoMigrate, err := getEnvBool("DB_AUTO_MIGRATE", true)
+	if err != nil {
+		return nil, fmt.Errorf("invalid DB_AUTO_MIGRATE: %w", err)
+	}
+
 	jwtTtl, err := time.ParseDuration(
 		getEnv("JWT_ACCESS_TOKEN_TTL", "15m"),
 	)
@@ -87,14 +93,15 @@ func Load() (*Config, error) {
 		),
 		AllowLiveTrading: allowLiveTrading,
 		Database: Database{
-			Host:     getEnv("DB_HOST", ""),
-			Port:     portDb,
-			Pass:     getEnv("DB_PASS", ""),
-			User:     getEnv("DB_USER", ""),
-			Name:     getEnv("DB_NAME", ""),
-			SSLMode:  getEnv("DB_SSLMODE", "disable"),
-			MaxConns: maxConns,
-			MinConns: minConns,
+			Host:        getEnv("DB_HOST", ""),
+			Port:        portDb,
+			Pass:        getEnv("DB_PASS", ""),
+			User:        getEnv("DB_USER", ""),
+			Name:        getEnv("DB_NAME", ""),
+			SSLMode:     getEnv("DB_SSLMODE", "disable"),
+			MaxConns:    maxConns,
+			MinConns:    minConns,
+			AutoMigrate: autoMigrate,
 		},
 		JWT: JWTConfig{
 			Secret:         getEnv("JWT_SECRET", ""),

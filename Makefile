@@ -1,5 +1,7 @@
 .PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force
 
+MIGRATIONS_DIR := internal/migrations
+
 # Load database credentials and safely build connection URL
 define DB_MIGRATE
 	@set -eu; \
@@ -11,18 +13,19 @@ define DB_MIGRATE
 	: "$${DB_NAME:?DB_NAME is required}"; \
 	DB_SSLMODE="$${DB_SSLMODE:-disable}"; \
 	DB_URL=$$(python3 -c 'import os, urllib.parse; e=os.environ; user=urllib.parse.quote(e["DB_USER"], safe=""); password=urllib.parse.quote(e["DB_PASS"], safe=""); host=e["DB_HOST"]; port=e["DB_PORT"]; name=urllib.parse.quote(e["DB_NAME"], safe=""); ssl=urllib.parse.quote(e.get("DB_SSLMODE", "disable"), safe=""); print(f"postgres://{user}:{password}@{host}:{port}/{name}?sslmode={ssl}")'); \
-	migrate -database "$$DB_URL" -path migrations $(1)
+	migrate -database "$$DB_URL" -path $(MIGRATIONS_DIR) $(1)
 endef
 
-# Create migration files
+# Create migration files. They live in internal/migrations so they are embedded
+# into the binary; the app applies them automatically on startup.
 migrate-create:
 	@if [ -z "$(name)" ]; then \
 		echo "Usage: make migrate-create name=create_users"; \
 		exit 1; \
 	fi
-	migrate create -ext sql -dir migrations -seq $(name)
+	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
 
-# Apply pending migrations
+# Apply pending migrations manually (the app also does this on startup)
 migrate-up:
 	$(call DB_MIGRATE,up)
 
