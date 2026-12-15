@@ -4,10 +4,13 @@
 
 *.log
 tmp/
-bin/
 dist/
 
 .idea/
 .vscode/
 
 coverage.out
+
+# Build output: keep the single binary, drop everything else in bin/
+bin/*
+!bin/api

@@ -12,17 +12,19 @@ import (
 	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
+	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 type Router struct {
-	authHandler    *authHandler.AuthHandler
-	authMiddleware *authMiddleware.AuthMiddleware
-	accountHandler *mt5Handler.AccountHandler
-	channelHandler *channelHandler.ChannelHandler
-	logger         *slog.Logger
+	authHandler         *authHandler.AuthHandler
+	authMiddleware      *authMiddleware.AuthMiddleware
+	accountHandler      *mt5Handler.AccountHandler
+	channelHandler      *channelHandler.ChannelHandler
+	subscriptionHandler *subscriptionHandler.SubscriptionHandler
+	logger              *slog.Logger
 }
 
 func NewRouter(
@@ -30,6 +32,7 @@ func NewRouter(
 	authMiddleware *authMiddleware.AuthMiddleware,
 	accountHandler *mt5Handler.AccountHandler,
 	channelHandler *channelHandler.ChannelHandler,
+	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	logger *slog.Logger,
 ) *Router {
 	if logger == nil {
@@ -37,25 +40,22 @@ func NewRouter(
 	}
 
 	return &Router{
-		authHandler:    authHandler,
-		authMiddleware: authMiddleware,
-		accountHandler: accountHandler,
-		channelHandler: channelHandler,
-		logger:         logger,
+		authHandler:         authHandler,
+		authMiddleware:      authMiddleware,
+		accountHandler:      accountHandler,
+		channelHandler:      channelHandler,
+		subscriptionHandler: subscriptionHandler,
+		logger:              logger,
 	}
 }
 
 func (r *Router) Setup() *gin.Engine {
-	// Gin's debug banner and per-route dumps bypass the structured logger, so
-	// keep gin quiet and let the application logger own all output.
 	gin.SetMode(gin.ReleaseMode)
 	gin.DefaultWriter = io.Discard
 	gin.DefaultErrorWriter = io.Discard
 
 	router := gin.New()
 
-	// Global middleware. RequestID runs first so every later log line and the
-	// access log carry the same request_id.
 	router.Use(
 		httpMiddleware.RequestID(r.logger),
 		httpMiddleware.RequestLogger(r.logger),
@@ -64,17 +64,16 @@ func (r *Router) Setup() *gin.Engine {
 
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	// Health check
 	router.GET("/health", func(c *gin.Context) {
 		response.Success(c, http.StatusOK, "Application is healthy", nil)
 	})
 
-	// API version 1
 	api := router.Group("/api/v1")
 	{
 		r.registerAuthRoutes(api)
 		r.registerMetaTraderRoutes(api)
 		r.registerChannelRoutes(api)
+		r.registerSubscriptionRoutes(api)
 	}
 
 	return router
@@ -83,11 +82,9 @@ func (r *Router) Setup() *gin.Engine {
 func (r *Router) registerAuthRoutes(api *gin.RouterGroup) {
 	auth := api.Group("/auth")
 	{
-		// Public routes
 		auth.POST("/register", r.authHandler.Register)
 		auth.POST("/login", r.authHandler.Login)
 
-		// Protected routes
 		protected := auth.Group("")
 		protected.Use(r.authMiddleware.Authenticate())
 		{
@@ -120,6 +117,48 @@ func (r *Router) registerChannelRoutes(api *gin.RouterGroup) {
 		channels.GET("/:id", r.channelHandler.Get)
 		channels.PUT("/:id", r.channelHandler.Update)
 		channels.DELETE("/:id", r.channelHandler.Delete)
+	}
+}
+
+// registerSubscriptionRoutes wires the subscription surface. Redemption and
+// the member's own subscription list are open to every authenticated user;
+// code management and assignments are admin-only.
+func (r *Router) registerSubscriptionRoutes(api *gin.RouterGroup) {
+	subscriptions := api.Group("/subscriptions")
+	subscriptions.Use(r.authMiddleware.Authenticate())
+	{
+		subscriptions.POST("/redeem", r.subscriptionHandler.Redeem)
+		subscriptions.GET("", r.subscriptionHandler.ListMySubscriptions)
+	}
+
+	adminCodes := api.Group("/subscription-codes")
+	adminCodes.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminCodes.DELETE("/:id", r.subscriptionHandler.RevokeCode)
+	}
+
+	adminChannelSubscriptions := api.Group("/channels/:id/subscriptions")
+	adminChannelSubscriptions.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminChannelSubscriptions.POST("", r.subscriptionHandler.Assign)
+		adminChannelSubscriptions.GET("", r.subscriptionHandler.ListChannelSubscriptions)
+		adminChannelSubscriptions.DELETE("", r.subscriptionHandler.RevokeSubscription)
+	}
+
+	adminChannelCodes := api.Group("/channels/:id/codes")
+	adminChannelCodes.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminChannelCodes.POST("", r.subscriptionHandler.CreateCode)
+		adminChannelCodes.GET("", r.subscriptionHandler.ListCodes)
 	}
 }
 

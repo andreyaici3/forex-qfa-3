@@ -14,6 +14,9 @@ import (
 	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
 	channelRepository "github.com/andreyaici3/forex-qfa-3/internal/channel/repository"
 	channelService "github.com/andreyaici3/forex-qfa-3/internal/channel/service"
+	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
+	subscriptionRepository "github.com/andreyaici3/forex-qfa-3/internal/subscription/repository"
+	subscriptionService "github.com/andreyaici3/forex-qfa-3/internal/subscription/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/config"
 	"github.com/andreyaici3/forex-qfa-3/internal/database"
 	"github.com/andreyaici3/forex-qfa-3/internal/http"
@@ -97,11 +100,23 @@ func Initialize() (*Container, error) {
 	channelSvc := channelService.NewChannelService(channelRepo)
 	channelHdl := channelHandler.NewChannelHandler(channelSvc)
 
+	userExistsSvc := subscriptionService.NewUserExistsAdapter(userRepository)
+	codeRepo := subscriptionRepository.NewPostgresCodeRepository(db)
+	subscriptionRepo := subscriptionRepository.NewPostgresSubscriptionRepository(db)
+	subscriptionSvc := subscriptionService.NewSubscriptionService(
+		codeRepo,
+		subscriptionRepo,
+		channelSvc,
+		userExistsSvc,
+	)
+	subscriptionHdl := subscriptionHandler.NewSubscriptionHandler(subscriptionSvc)
+
 	httpRouter := http.NewRouter(
 		authHdl,
 		authMW,
 		accountHdl,
 		channelHdl,
+		subscriptionHdl,
 		logger,
 	)
 

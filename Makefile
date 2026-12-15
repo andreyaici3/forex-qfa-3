@@ -1,6 +1,43 @@
-.PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force
+.PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force build-binary docker-build docker-save
 
 MIGRATIONS_DIR := internal/migrations
+IMAGE_NAME ?= forex-qfa-api
+VERSION ?= latest
+GOARCH ?= amd64
+IMAGE := $(IMAGE_NAME):$(VERSION)
+
+# Build flags: trimpath stabilizes paths, -s -w strips symbols/DWARF, and
+# nomsgpack drops Gin's msgpack binding so the mongo driver (pulled in by
+# Gin's BSON binding) is not linked in.
+BUILD_TAGS ?= nomsgpack
+BUILD_LDFLAGS ?= -s -w -buildid=
+
+# Build for the VPS architecture, then package the local binary into an image.
+build-binary:
+	@mkdir -p bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build \
+		-tags "$(BUILD_TAGS)" \
+		-ldflags "$(BUILD_LDFLAGS)" \
+		-trimpath \
+		-o bin/api ./cmd/api
+
+# Build a binary without stripping, useful for debugging crashes locally.
+build-binary-debug:
+	@mkdir -p bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build \
+		-tags "$(BUILD_TAGS)" \
+		-o bin/api-debug ./cmd/api
+
+# Print the size of the current binary.
+size:
+	@ls -la bin/api 2>/dev/null || echo "bin/api not built yet"
+
+docker-build: build-binary
+	docker build --platform linux/$(GOARCH) -t $(IMAGE) .
+
+docker-save: docker-build
+	@mkdir -p dist
+	docker save $(IMAGE) -o dist/$(subst /,_,$(IMAGE_NAME))-$(VERSION).tar
 
 # Load database credentials and safely build connection URL
 define DB_MIGRATE

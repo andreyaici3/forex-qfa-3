@@ -1,0 +1,10 @@
+services:
+  api:
+    image: forex-qfa:${VERSION:-latest}
+    build:
+      context: .
+    env_file:
+      - .env
+    ports:
+      - "${API_PORT:-8080}:8080"
+    restart: unless-stopped
