@@ -8,3 +8,10 @@ services:
     ports:
       - "${API_PORT:-8080}:8080"
     restart: unless-stopped
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    external: true
+    name: ${NETWORK}
