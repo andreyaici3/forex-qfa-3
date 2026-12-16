@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+    container_name: forex-qfa-3
 
 networks:
   app-network:
