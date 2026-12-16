@@ -13,9 +13,16 @@ type Config struct {
 	LogLevel         string
 	TradingMode      string
 	AllowLiveTrading bool
+	CORS             CORSConfig
 	Database         Database
 	JWT              JWTConfig
 	MetaTrader5      MetaTrader5Config
+}
+
+// CORSConfig controls browser cross-origin access. Origins are parsed from a
+// comma-separated list; an empty list disables CORS entirely.
+type CORSConfig struct {
+	AllowedOrigins []string
 }
 
 type MetaTrader5Config struct {
@@ -92,6 +99,11 @@ func Load() (*Config, error) {
 			getEnv("TRADING_MODE", "paper"),
 		),
 		AllowLiveTrading: allowLiveTrading,
+		CORS: CORSConfig{
+			AllowedOrigins: splitCommaList(
+				getEnv("ALLOWED_ORIGINS", ""),
+			),
+		},
 		Database: Database{
 			Host:        getEnv("DB_HOST", ""),
 			Port:        portDb,
@@ -165,6 +177,19 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+func splitCommaList(value string) []string {
+	parts := strings.Split(value, ",")
+
+	origins := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			origins = append(origins, strings.TrimRight(trimmed, "/"))
+		}
+	}
+
+	return origins
 }
 
 func (c *Config) validateMetaTrader5() error {

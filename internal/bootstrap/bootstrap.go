@@ -14,17 +14,18 @@ import (
 	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
 	channelRepository "github.com/andreyaici3/forex-qfa-3/internal/channel/repository"
 	channelService "github.com/andreyaici3/forex-qfa-3/internal/channel/service"
-	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
-	subscriptionRepository "github.com/andreyaici3/forex-qfa-3/internal/subscription/repository"
-	subscriptionService "github.com/andreyaici3/forex-qfa-3/internal/subscription/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/config"
 	"github.com/andreyaici3/forex-qfa-3/internal/database"
 	"github.com/andreyaici3/forex-qfa-3/internal/http"
+	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	mt5Cipher "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/cipher"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	mt5Repository "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/repository"
 	mt5Service "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
+	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
+	subscriptionRepository "github.com/andreyaici3/forex-qfa-3/internal/subscription/repository"
+	subscriptionService "github.com/andreyaici3/forex-qfa-3/internal/subscription/service"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -111,6 +112,10 @@ func Initialize() (*Container, error) {
 	)
 	subscriptionHdl := subscriptionHandler.NewSubscriptionHandler(subscriptionSvc)
 
+	// ALLOWED_ORIGINS is a comma-separated list; empty disables CORS and the
+	// middleware logs a warning so misconfiguration is visible.
+	cors := httpMiddleware.DefaultCORS(cfg.CORS.AllowedOrigins)
+
 	httpRouter := http.NewRouter(
 		authHdl,
 		authMW,
@@ -118,6 +123,7 @@ func Initialize() (*Container, error) {
 		channelHdl,
 		subscriptionHdl,
 		logger,
+		cors,
 	)
 
 	engine := httpRouter.Setup()

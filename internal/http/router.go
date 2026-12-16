@@ -25,6 +25,7 @@ type Router struct {
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
 	logger              *slog.Logger
+	cors                httpMiddleware.CORS
 }
 
 func NewRouter(
@@ -34,10 +35,13 @@ func NewRouter(
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	logger *slog.Logger,
+	cors httpMiddleware.CORS,
 ) *Router {
 	if logger == nil {
 		logger = slog.Default()
 	}
+
+	cors = cors.Normalize()
 
 	return &Router{
 		authHandler:         authHandler,
@@ -46,6 +50,7 @@ func NewRouter(
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
 		logger:              logger,
+		cors:                cors,
 	}
 }
 
@@ -58,6 +63,7 @@ func (r *Router) Setup() *gin.Engine {
 
 	router.Use(
 		httpMiddleware.RequestID(r.logger),
+		httpMiddleware.CORS(r.cors).Handler(r.logger),
 		httpMiddleware.RequestLogger(r.logger),
 		httpMiddleware.Recovery(),
 	)
