@@ -22,6 +22,7 @@ type Router struct {
 	authHandler         *authHandler.AuthHandler
 	authMiddleware      *authMiddleware.AuthMiddleware
 	accountHandler      *mt5Handler.AccountHandler
+	strategyHandler     *mt5Handler.StrategyHandler
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
 	logger              *slog.Logger
@@ -32,6 +33,7 @@ func NewRouter(
 	authHandler *authHandler.AuthHandler,
 	authMiddleware *authMiddleware.AuthMiddleware,
 	accountHandler *mt5Handler.AccountHandler,
+	strategyHandler *mt5Handler.StrategyHandler,
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	logger *slog.Logger,
@@ -47,6 +49,7 @@ func NewRouter(
 		authHandler:         authHandler,
 		authMiddleware:      authMiddleware,
 		accountHandler:      accountHandler,
+		strategyHandler:     strategyHandler,
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
 		logger:              logger,
@@ -108,6 +111,18 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 		accounts.GET("/:id", r.accountHandler.Get)
 		accounts.PUT("/:id", r.accountHandler.Update)
 		accounts.DELETE("/:id", r.accountHandler.Delete)
+		accounts.POST("/:id/strategies", r.strategyHandler.Create)
+		accounts.GET("/:id/strategies", r.strategyHandler.List)
+	}
+
+	strategies := api.Group("/metatrader/strategies")
+	strategies.Use(r.authMiddleware.Authenticate())
+	{
+		strategies.GET("/:id", r.strategyHandler.Get)
+		strategies.PUT("/:id", r.strategyHandler.Update)
+		strategies.POST("/:id/symbols", r.strategyHandler.AddSymbol)
+		strategies.DELETE("/:id/symbols/:symbol_id", r.strategyHandler.DeleteSymbol)
+		strategies.DELETE("/:id", r.strategyHandler.Delete)
 	}
 }
 

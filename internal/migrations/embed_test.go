@@ -7,7 +7,7 @@ func TestEmbeddedMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 6 {
-		t.Fatalf("expected 6 migration files, got %d", len(entries))
+	if len(entries) != 10 {
+		t.Fatalf("expected 10 migration files, got %d", len(entries))
 	}
 }

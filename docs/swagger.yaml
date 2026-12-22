@@ -74,6 +74,21 @@ definitions:
     required:
     - channel_id
     type: object
+  handler.CreateStrategyRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      symbols:
+        items:
+          $ref: '#/definitions/handler.StrategySymbolRequest'
+        minItems: 1
+        type: array
+    required:
+    - name
+    - symbols
+    type: object
   handler.LoginRequest:
     properties:
       email:
@@ -104,6 +119,30 @@ definitions:
     - name
     - password
     type: object
+  handler.StrategySymbolRequest:
+    properties:
+      broker_symbol:
+        type: string
+      direction:
+        type: string
+      enabled:
+        type: boolean
+      lot:
+        type: number
+      sl_mode:
+        type: string
+      sl_value:
+        type: number
+      symbol:
+        type: string
+      tp_mode:
+        type: string
+      tp_value:
+        type: number
+    required:
+    - broker_symbol
+    - symbol
+    type: object
   handler.UpdateAccountRequest:
     properties:
       broker:
@@ -131,6 +170,21 @@ definitions:
     required:
     - name
     - slug
+    type: object
+  handler.UpdateStrategyRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      symbols:
+        items:
+          $ref: '#/definitions/handler.StrategySymbolRequest'
+        minItems: 1
+        type: array
+    required:
+    - name
+    - symbols
     type: object
   model.Account:
     properties:
@@ -205,6 +259,16 @@ definitions:
       uses_count:
         type: integer
     type: object
+  model.Direction:
+    enum:
+    - long
+    - short
+    - both
+    type: string
+    x-enum-varnames:
+    - DirectionLong
+    - DirectionShort
+    - DirectionBoth
   model.Role:
     enum:
     - member
@@ -213,6 +277,58 @@ definitions:
     x-enum-varnames:
     - RoleMember
     - RoleAdmin
+  model.SLMode:
+    enum:
+    - pips
+    - percentage
+    type: string
+    x-enum-varnames:
+    - SLModePips
+    - SLModePercentage
+  model.Strategy:
+    properties:
+      account_id:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      symbols:
+        items:
+          $ref: '#/definitions/model.StrategySymbol'
+        type: array
+      updated_at:
+        type: string
+    type: object
+  model.StrategySymbol:
+    properties:
+      broker_symbol:
+        type: string
+      direction:
+        $ref: '#/definitions/model.Direction'
+      enabled:
+        type: boolean
+      id:
+        type: string
+      lot:
+        type: number
+      sl_mode:
+        $ref: '#/definitions/model.SLMode'
+      sl_value:
+        type: number
+      strategy_id:
+        type: string
+      symbol:
+        type: string
+      tp_mode:
+        $ref: '#/definitions/model.TPMode'
+      tp_value:
+        type: number
+    type: object
   model.Subscription:
     properties:
       channel_id:
@@ -269,6 +385,16 @@ definitions:
       user_id:
         type: string
     type: object
+  model.TPMode:
+    enum:
+    - pips
+    - percentage
+    - index_tp
+    type: string
+    x-enum-varnames:
+    - TPModePips
+    - TPModePercentage
+    - TPModeIndex
   model.User:
     properties:
       created_at:
@@ -1059,6 +1185,328 @@ paths:
       summary: Update a MetaTrader account
       tags:
       - MetaTrader Accounts
+  /api/v1/metatrader/accounts/{id}/strategies:
+    get:
+      description: List all strategies for one MetaTrader account owned by the authenticated
+        user.
+      parameters:
+      - description: MetaTrader Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.Strategy'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List MetaTrader strategies
+      tags:
+      - MetaTrader Strategies
+    post:
+      consumes:
+      - application/json
+      description: Create a strategy with per-symbol configuration for one MetaTrader
+        account owned by the authenticated user.
+      parameters:
+      - description: MetaTrader Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Strategy payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.CreateStrategyRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Strategy'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
+  /api/v1/metatrader/strategies/{id}:
+    delete:
+      description: Delete a strategy owned by the authenticated user. Its symbol configuration
+        is deleted as well.
+      parameters:
+      - description: Strategy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Delete a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
+    get:
+      description: Get one strategy owned by the authenticated user.
+      parameters:
+      - description: Strategy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Strategy'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
+    put:
+      consumes:
+      - application/json
+      description: Update strategy fields and replace its per-symbol configuration.
+        Only the owner may update.
+      parameters:
+      - description: Strategy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Strategy update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.UpdateStrategyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Strategy'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Update a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
+  /api/v1/metatrader/strategies/{id}/symbols:
+    post:
+      consumes:
+      - application/json
+      description: Add one symbol configuration to an existing strategy owned by the
+        authenticated user.
+      parameters:
+      - description: Strategy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Strategy symbol payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.StrategySymbolRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.StrategySymbol'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Add a symbol to a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
+  /api/v1/metatrader/strategies/{id}/symbols/{symbol_id}:
+    delete:
+      description: Delete one symbol configuration from an existing strategy owned
+        by the authenticated user.
+      parameters:
+      - description: Strategy ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Strategy Symbol ID
+        in: path
+        name: symbol_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Delete a symbol from a MetaTrader strategy
+      tags:
+      - MetaTrader Strategies
   /api/v1/subscription-codes/{id}:
     delete:
       parameters:
