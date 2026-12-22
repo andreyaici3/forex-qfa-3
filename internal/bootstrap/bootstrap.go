@@ -101,6 +101,10 @@ func Initialize() (*Container, error) {
 	strategySvc := mt5Service.NewStrategyService(strategyRepository, accountRepository)
 	strategyHdl := mt5Handler.NewStrategyHandler(strategySvc)
 
+	bridgeRepository := mt5Repository.NewPostgresBridgeRepository(db)
+	bridgeSvc := mt5Service.NewBridgeService(bridgeRepository, accountRepository, mt5CipherSvc)
+	bridgeHdl := mt5Handler.NewBridgeHandler(bridgeSvc)
+
 	channelRepo := channelRepository.NewPostgresChannelRepository(db)
 	channelSvc := channelService.NewChannelService(channelRepo)
 	channelHdl := channelHandler.NewChannelHandler(channelSvc)
@@ -125,6 +129,7 @@ func Initialize() (*Container, error) {
 		authMW,
 		accountHdl,
 		strategyHdl,
+		bridgeHdl,
 		channelHdl,
 		subscriptionHdl,
 		logger,

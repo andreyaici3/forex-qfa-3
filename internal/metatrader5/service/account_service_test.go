@@ -49,6 +49,18 @@ func (r *mockAccountRepository) FindByID(
 	return account, nil
 }
 
+func (r *mockAccountRepository) FindByIDAnyOwner(
+	ctx context.Context,
+	id uuid.UUID,
+) (*model.Account, error) {
+	account, exists := r.accounts[id]
+	if !exists {
+		return nil, nil
+	}
+
+	return account, nil
+}
+
 func (r *mockAccountRepository) FindAllByUserID(
 	ctx context.Context,
 	userID uuid.UUID,

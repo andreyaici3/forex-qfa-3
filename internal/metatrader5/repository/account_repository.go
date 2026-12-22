@@ -10,6 +10,9 @@ import (
 type AccountRepository interface {
 	Create(ctx context.Context, account *model.Account) error
 	FindByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (*model.Account, error)
+	// FindByIDAnyOwner is FindByID without the ownership filter. It is only
+	// for admin-driven flows that already checked the caller's role.
+	FindByIDAnyOwner(ctx context.Context, id uuid.UUID) (*model.Account, error)
 	FindAllByUserID(ctx context.Context, userID uuid.UUID) ([]*model.Account, error)
 	Update(ctx context.Context, account *model.Account) error
 	Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) (bool, error)

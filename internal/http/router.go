@@ -23,6 +23,7 @@ type Router struct {
 	authMiddleware      *authMiddleware.AuthMiddleware
 	accountHandler      *mt5Handler.AccountHandler
 	strategyHandler     *mt5Handler.StrategyHandler
+	bridgeHandler       *mt5Handler.BridgeHandler
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
 	logger              *slog.Logger
@@ -34,6 +35,7 @@ func NewRouter(
 	authMiddleware *authMiddleware.AuthMiddleware,
 	accountHandler *mt5Handler.AccountHandler,
 	strategyHandler *mt5Handler.StrategyHandler,
+	bridgeHandler *mt5Handler.BridgeHandler,
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	logger *slog.Logger,
@@ -50,6 +52,7 @@ func NewRouter(
 		authMiddleware:      authMiddleware,
 		accountHandler:      accountHandler,
 		strategyHandler:     strategyHandler,
+		bridgeHandler:       bridgeHandler,
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
 		logger:              logger,
@@ -81,6 +84,7 @@ func (r *Router) Setup() *gin.Engine {
 	{
 		r.registerAuthRoutes(api)
 		r.registerMetaTraderRoutes(api)
+		r.registerBridgeRoutes(api)
 		r.registerChannelRoutes(api)
 		r.registerSubscriptionRoutes(api)
 	}
@@ -123,6 +127,27 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 		strategies.POST("/:id/symbols", r.strategyHandler.AddSymbol)
 		strategies.DELETE("/:id/symbols/:symbol_id", r.strategyHandler.DeleteSymbol)
 		strategies.DELETE("/:id", r.strategyHandler.Delete)
+	}
+}
+
+// registerBridgeRoutes wires the admin-only bridge surface. A bridge belongs
+// to one MetaTrader account and carries the connection settings and secrets
+// used to reach that account's MT5 bridge instance.
+func (r *Router) registerBridgeRoutes(api *gin.RouterGroup) {
+	bridges := api.Group("/metatrader/accounts/:id/bridge")
+	bridges.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		bridges.POST("", r.bridgeHandler.Create)
+		bridges.GET("", r.bridgeHandler.Get)
+		bridges.PUT("", r.bridgeHandler.Update)
+		bridges.DELETE("", r.bridgeHandler.Delete)
+		bridges.POST("/rotate-key", r.bridgeHandler.RotateAPIKey)
+		bridges.GET("/env", r.bridgeHandler.DownloadEnv)
+		bridges.GET("/status", r.bridgeHandler.CheckStatus)
+		bridges.GET("/balance", r.bridgeHandler.CheckBalance)
 	}
 }
 

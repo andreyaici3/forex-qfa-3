@@ -100,6 +100,28 @@ func (r *postgresAccountRepository) FindByID(
 	return account, nil
 }
 
+func (r *postgresAccountRepository) FindByIDAnyOwner(
+	ctx context.Context,
+	id uuid.UUID,
+) (*model.Account, error) {
+	query := `
+		SELECT ` + accountColumns + `
+		FROM metatrader_accounts
+		WHERE id = $1
+	`
+
+	account, err := scanAccount(r.db.QueryRow(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("find account by ID: %w", err)
+	}
+
+	return account, nil
+}
+
 func (r *postgresAccountRepository) FindAllByUserID(
 	ctx context.Context,
 	userID uuid.UUID,
