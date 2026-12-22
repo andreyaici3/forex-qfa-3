@@ -161,7 +161,7 @@ func TestCreateAccountSuccess(t *testing.T) {
 		Server:      "MetaQuotes-Demo",
 		Broker:      "MetaQuotes",
 		AccountType: mt5Model.AccountTypeDemo,
-		ExpiresAt:   time.Now().Add(24 * time.Hour),
+		ExpiresAt:   nil,
 	}
 
 	useCase := &fakeAccountUseCase{account: account}
@@ -213,11 +213,21 @@ func TestCreateAccountRequiresAuthentication(t *testing.T) {
 	}
 }
 
-func TestCreateAccountRejectsInvalidExpiry(t *testing.T) {
-	router := setupAccountRouter(t, &fakeAccountUseCase{})
+func TestCreateAccountWithoutExpiry(t *testing.T) {
+	account := &mt5Model.Account{
+		ID:          uuid.New(),
+		Name:        "My Demo Account",
+		Login:       "12345678",
+		Server:      "MetaQuotes-Demo",
+		Broker:      "MetaQuotes",
+		AccountType: mt5Model.AccountTypeDemo,
+		ExpiresAt:   nil,
+	}
+
+	router := setupAccountRouter(t, &fakeAccountUseCase{account: account})
 
 	payload := validPayload()
-	payload["expires_at"] = "not-a-date"
+	delete(payload, "expires_at")
 
 	recorder := performRequest(
 		router,
@@ -227,8 +237,8 @@ func TestCreateAccountRejectsInvalidExpiry(t *testing.T) {
 		payload,
 	)
 
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", recorder.Code, recorder.Body)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", recorder.Code, recorder.Body)
 	}
 }
 

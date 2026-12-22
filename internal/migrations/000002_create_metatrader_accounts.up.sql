@@ -12,7 +12,7 @@ CREATE TABLE metatrader_accounts (
 
     account_type VARCHAR(20) NOT NULL,
 
-    expires_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

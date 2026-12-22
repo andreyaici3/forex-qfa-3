@@ -1,5 +1,14 @@
 basePath: /
 definitions:
+  handler.AssignRequest:
+    properties:
+      expires_at:
+        type: string
+      user_id:
+        type: string
+    required:
+    - user_id
+    type: object
   handler.AuthResponse:
     properties:
       access_token:
@@ -20,8 +29,6 @@ definitions:
         type: string
       broker:
         type: string
-      expires_at:
-        type: string
       login:
         type: string
       name:
@@ -33,7 +40,6 @@ definitions:
     required:
     - account_type
     - broker
-    - expires_at
     - login
     - name
     - password
@@ -55,6 +61,19 @@ definitions:
     - name
     - slug
     type: object
+  handler.CreateCodeRequest:
+    properties:
+      channel_id:
+        type: string
+      expires_at:
+        type: string
+      max_uses:
+        type: integer
+      user_id:
+        type: string
+    required:
+    - channel_id
+    type: object
   handler.LoginRequest:
     properties:
       email:
@@ -64,6 +83,13 @@ definitions:
     required:
     - email
     - password
+    type: object
+  handler.RedeemRequest:
+    properties:
+      code:
+        type: string
+    required:
+    - code
     type: object
   handler.RegisterRequest:
     properties:
@@ -82,15 +108,12 @@ definitions:
     properties:
       broker:
         type: string
-      expires_at:
-        type: string
       name:
         type: string
       password:
         type: string
     required:
     - broker
-    - expires_at
     - name
     type: object
   handler.UpdateChannelRequest:
@@ -129,8 +152,6 @@ definitions:
         type: string
       updated_at:
         type: string
-      user_id:
-        type: string
     type: object
   model.AccountType:
     enum:
@@ -161,6 +182,29 @@ definitions:
       updated_at:
         type: string
     type: object
+  model.Code:
+    properties:
+      channel_id:
+        type: string
+      code:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      max_uses:
+        type: integer
+      revoked_at:
+        type: string
+      user_id:
+        type: string
+      uses_count:
+        type: integer
+    type: object
   model.Role:
     enum:
     - member
@@ -169,6 +213,62 @@ definitions:
     x-enum-varnames:
     - RoleMember
     - RoleAdmin
+  model.Subscription:
+    properties:
+      channel_id:
+        type: string
+      code_id:
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      revoked_at:
+        type: string
+      source:
+        $ref: '#/definitions/model.SubscriptionSource'
+      starts_at:
+        type: string
+      user_id:
+        type: string
+    type: object
+  model.SubscriptionSource:
+    enum:
+    - redeem
+    - admin_assign
+    type: string
+    x-enum-varnames:
+    - SubscriptionSourceRedeem
+    - SubscriptionSourceAdminAssign
+  model.SubscriptionWithChannel:
+    properties:
+      channel_id:
+        type: string
+      channel_name:
+        type: string
+      channel_slug:
+        type: string
+      code_id:
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      revoked_at:
+        type: string
+      source:
+        $ref: '#/definitions/model.SubscriptionSource'
+      starts_at:
+        type: string
+      telegram_id:
+        type: string
+      user_id:
+        type: string
+    type: object
   model.User:
     properties:
       created_at:
@@ -522,6 +622,236 @@ paths:
       summary: Update a channel
       tags:
       - Channels
+  /api/v1/channels/{id}/codes:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.Code'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List subscription codes for a channel
+      tags:
+      - Subscriptions
+    post:
+      consumes:
+      - application/json
+      description: Create an access code for a channel. Omit user_id for a code any
+        member can redeem.
+      parameters:
+      - description: Code payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.CreateCodeRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Code'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create a subscription code
+      tags:
+      - Subscriptions
+  /api/v1/channels/{id}/subscriptions:
+    delete:
+      parameters:
+      - description: Channel ID
+        in: path
+        name: channelID
+        required: true
+        type: string
+      - description: Member user ID
+        in: query
+        name: userID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Revoke a channel subscription
+      tags:
+      - Subscriptions
+    get:
+      parameters:
+      - description: Channel ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.SubscriptionWithChannel'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List subscribers of a channel
+      tags:
+      - Subscriptions
+    post:
+      consumes:
+      - application/json
+      description: Grant the authenticated member access to a channel without a code.
+      parameters:
+      - description: Channel ID
+        in: path
+        name: channelID
+        required: true
+        type: string
+      - description: Assignment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.AssignRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Subscription'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Assign a channel to a member
+      tags:
+      - Subscriptions
   /api/v1/metatrader/accounts:
     get:
       description: List all MetaTrader accounts owned by the authenticated user.
@@ -729,6 +1059,125 @@ paths:
       summary: Update a MetaTrader account
       tags:
       - MetaTrader Accounts
+  /api/v1/subscription-codes/{id}:
+    delete:
+      parameters:
+      - description: Code ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Revoke a subscription code
+      tags:
+      - Subscriptions
+  /api/v1/subscriptions:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/model.SubscriptionWithChannel'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List my subscriptions
+      tags:
+      - Subscriptions
+  /api/v1/subscriptions/redeem:
+    post:
+      consumes:
+      - application/json
+      description: Subscribe the authenticated member to the channel behind the code.
+        Idempotent when already subscribed.
+      parameters:
+      - description: Redemption payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.RedeemRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Subscription'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Redeem a subscription code
+      tags:
+      - Subscriptions
 securityDefinitions:
   BearerAuth:
     description: Send as "Bearer <token>". Swagger UI sends this value verbatim, so

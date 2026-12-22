@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
 	"github.com/google/uuid"
@@ -126,7 +125,6 @@ func validCreateInput() CreateAccountInput {
 		Server:      "MetaQuotes-Demo",
 		Broker:      "MetaQuotes",
 		AccountType: model.AccountTypeDemo,
-		ExpiresAt:   time.Now().Add(24 * time.Hour),
 	}
 }
 
@@ -170,10 +168,6 @@ func TestCreateValidationErrors(t *testing.T) {
 		{name: "missing server", mutate: func(in *CreateAccountInput) { in.Server = "" }, want: ErrServerRequired},
 		{name: "missing broker", mutate: func(in *CreateAccountInput) { in.Broker = "" }, want: ErrBrokerRequired},
 		{name: "invalid account type", mutate: func(in *CreateAccountInput) { in.AccountType = "real" }, want: ErrAccountTypeInvalid},
-		{name: "missing expiry", mutate: func(in *CreateAccountInput) { in.ExpiresAt = time.Time{} }, want: ErrExpiryRequired},
-		{name: "expiry in past", mutate: func(in *CreateAccountInput) {
-			in.ExpiresAt = time.Now().Add(-time.Hour)
-		}, want: ErrExpiryInPast},
 	}
 
 	for _, test := range tests {
@@ -264,9 +258,8 @@ func TestUpdateKeepsPasswordWhenBlank(t *testing.T) {
 	originalSecret := account.PasswordEncrypted
 
 	updated, err := svc.Update(context.Background(), userID, account.ID, UpdateAccountInput{
-		Name:      "Renamed",
-		Broker:    "New Broker",
-		ExpiresAt: time.Now().Add(48 * time.Hour),
+		Name:   "Renamed",
+		Broker: "New Broker",
 	})
 	if err != nil {
 		t.Fatalf("update account: %v", err)
@@ -292,10 +285,9 @@ func TestUpdateReplacesPassword(t *testing.T) {
 	}
 
 	updated, err := svc.Update(context.Background(), userID, account.ID, UpdateAccountInput{
-		Name:      account.Name,
-		Password:  "AnotherPassword!",
-		Broker:    account.Broker,
-		ExpiresAt: time.Now().Add(48 * time.Hour),
+		Name:     account.Name,
+		Password: "AnotherPassword!",
+		Broker:   account.Broker,
 	})
 	if err != nil {
 		t.Fatalf("update account: %v", err)
@@ -310,9 +302,8 @@ func TestUpdateNotFound(t *testing.T) {
 	svc := newTestService(newMockAccountRepository())
 
 	_, err := svc.Update(context.Background(), uuid.New(), uuid.New(), UpdateAccountInput{
-		Name:      "X",
-		Broker:    "Y",
-		ExpiresAt: time.Now().Add(time.Hour),
+		Name:   "X",
+		Broker: "Y",
 	})
 	if !errors.Is(err, ErrAccountNotFound) {
 		t.Fatalf("expected ErrAccountNotFound, got %v", err)

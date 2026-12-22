@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
@@ -40,14 +39,12 @@ type CreateAccountRequest struct {
 	Server      string `json:"server" binding:"required"`
 	Broker      string `json:"broker" binding:"required"`
 	AccountType string `json:"account_type" binding:"required,oneof=demo live"`
-	ExpiresAt   string `json:"expires_at" binding:"required"`
 }
 
 type UpdateAccountRequest struct {
-	Name      string `json:"name" binding:"required"`
-	Password  string `json:"password"`
-	Broker    string `json:"broker" binding:"required"`
-	ExpiresAt string `json:"expires_at" binding:"required"`
+	Name     string `json:"name" binding:"required"`
+	Password string `json:"password"`
+	Broker   string `json:"broker" binding:"required"`
 }
 
 // Create godoc
@@ -77,12 +74,6 @@ func (h *AccountHandler) Create(c *gin.Context) {
 		return
 	}
 
-	expiresAt, err := time.Parse(time.RFC3339, req.ExpiresAt)
-	if err != nil {
-		response.BadRequest(c, "expires_at must be a valid RFC3339 timestamp")
-		return
-	}
-
 	account, err := h.accountService.Create(
 		c.Request.Context(),
 		userID,
@@ -93,7 +84,6 @@ func (h *AccountHandler) Create(c *gin.Context) {
 			Server:      req.Server,
 			Broker:      req.Broker,
 			AccountType: model.AccountType(req.AccountType),
-			ExpiresAt:   expiresAt,
 		},
 	)
 	if err != nil {
@@ -205,21 +195,14 @@ func (h *AccountHandler) Update(c *gin.Context) {
 		return
 	}
 
-	expiresAt, err := time.Parse(time.RFC3339, req.ExpiresAt)
-	if err != nil {
-		response.BadRequest(c, "expires_at must be a valid RFC3339 timestamp")
-		return
-	}
-
 	account, err := h.accountService.Update(
 		c.Request.Context(),
 		userID,
 		accountID,
 		service.UpdateAccountInput{
-			Name:      req.Name,
-			Password:  req.Password,
-			Broker:    req.Broker,
-			ExpiresAt: expiresAt,
+			Name:     req.Name,
+			Password: req.Password,
+			Broker:   req.Broker,
 		},
 	)
 	if err != nil {
@@ -307,9 +290,7 @@ func (h *AccountHandler) handleAccountError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrServerTooLong),
 		errors.Is(err, service.ErrBrokerRequired),
 		errors.Is(err, service.ErrBrokerTooLong),
-		errors.Is(err, service.ErrAccountTypeInvalid),
-		errors.Is(err, service.ErrExpiryRequired),
-		errors.Is(err, service.ErrExpiryInPast):
+		errors.Is(err, service.ErrAccountTypeInvalid):
 
 		response.BadRequest(c, err.Error())
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
@@ -29,8 +28,6 @@ var (
 	ErrBrokerRequired     = errors.New("broker is required")
 	ErrBrokerTooLong      = errors.New("broker must not exceed 100 characters")
 	ErrAccountTypeInvalid = errors.New("account type must be either demo or live")
-	ErrExpiryRequired     = errors.New("expires_at is required")
-	ErrExpiryInPast       = errors.New("expires_at must be in the future")
 
 	ErrEncryption = errors.New("cannot encrypt credential")
 )
@@ -45,7 +42,6 @@ type SecretCipher interface {
 type AccountService struct {
 	accountRepository repository.AccountRepository
 	cipher            SecretCipher
-	now               func() time.Time
 }
 
 func NewAccountService(
@@ -55,7 +51,6 @@ func NewAccountService(
 	return &AccountService{
 		accountRepository: accountRepository,
 		cipher:            cipher,
-		now:               time.Now,
 	}
 }
 
@@ -66,7 +61,6 @@ type CreateAccountInput struct {
 	Server      string
 	Broker      string
 	AccountType model.AccountType
-	ExpiresAt   time.Time
 }
 
 func (s *AccountService) Create(
@@ -119,10 +113,6 @@ func (s *AccountService) Create(
 		return nil, ErrAccountTypeInvalid
 	}
 
-	if err := validateExpiry(input.ExpiresAt, s.now()); err != nil {
-		return nil, err
-	}
-
 	passwordEncrypted, err := s.cipher.Encrypt(input.Password)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrEncryption, err)
@@ -136,7 +126,7 @@ func (s *AccountService) Create(
 		Server:            server,
 		Broker:            broker,
 		AccountType:       input.AccountType,
-		ExpiresAt:         input.ExpiresAt.UTC(),
+		ExpiresAt:         nil,
 	}
 
 	if err := s.accountRepository.Create(ctx, account); err != nil {
@@ -180,10 +170,9 @@ func (s *AccountService) Get(
 }
 
 type UpdateAccountInput struct {
-	Name      string
-	Password  string
-	Broker    string
-	ExpiresAt time.Time
+	Name     string
+	Password string
+	Broker   string
 }
 
 func (s *AccountService) Update(
@@ -220,10 +209,6 @@ func (s *AccountService) Update(
 		return nil, ErrBrokerTooLong
 	}
 
-	if err := validateExpiry(input.ExpiresAt, s.now()); err != nil {
-		return nil, err
-	}
-
 	if input.Password != "" {
 		passwordEncrypted, err := s.cipher.Encrypt(input.Password)
 		if err != nil {
@@ -235,7 +220,6 @@ func (s *AccountService) Update(
 
 	account.Name = name
 	account.Broker = broker
-	account.ExpiresAt = input.ExpiresAt.UTC()
 
 	if err := s.accountRepository.Update(ctx, account); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -272,18 +256,6 @@ func (s *AccountService) Delete(
 func isValidAccountType(accountType model.AccountType) bool {
 	return accountType == model.AccountTypeDemo ||
 		accountType == model.AccountTypeLive
-}
-
-func validateExpiry(expiresAt, now time.Time) error {
-	if expiresAt.IsZero() {
-		return ErrExpiryRequired
-	}
-
-	if !expiresAt.After(now) {
-		return ErrExpiryInPast
-	}
-
-	return nil
 }
 
 func isDuplicateAccount(err error) bool {

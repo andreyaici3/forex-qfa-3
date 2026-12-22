@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
 	"github.com/google/uuid"
@@ -202,6 +203,7 @@ type rowScanner interface {
 
 func scanAccount(row rowScanner) (*model.Account, error) {
 	var account model.Account
+	var expiresAt *time.Time
 
 	err := row.Scan(
 		&account.ID,
@@ -212,13 +214,15 @@ func scanAccount(row rowScanner) (*model.Account, error) {
 		&account.Server,
 		&account.Broker,
 		&account.AccountType,
-		&account.ExpiresAt,
+		&expiresAt,
 		&account.CreatedAt,
 		&account.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+
+	account.ExpiresAt = expiresAt
 
 	return &account, nil
 }
