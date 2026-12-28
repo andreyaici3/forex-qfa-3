@@ -129,8 +129,10 @@ function SignalCard({ signal, onDetail }) {
         </Stack>
 
         {signal.close_reason && (
-          <Alert severity="warning" sx={{ py: 0 }}>
-            Ditutup karena signal berlawanan ({signal.close_reason}).
+          <Alert severity={signal.close_reason === 'full_tp' ? 'success' : 'warning'} sx={{ py: 0 }}>
+            {signal.close_reason === 'full_tp'
+              ? 'Ditutup karena semua target TP tercapai (full_tp).'
+              : 'Ditutup karena signal berlawanan (opposite).'}
           </Alert>
         )}
 

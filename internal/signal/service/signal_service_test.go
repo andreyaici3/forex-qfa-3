@@ -145,6 +145,13 @@ func (r *mockSignalRepository) RecordTPHit(
 	} else if tpIndex == nil {
 		signal.HitTPCount++
 	}
+	if len(signal.TakeProfitTargets) > 0 && tpNumber >= len(signal.TakeProfitTargets) {
+		reason := "full_tp"
+		closedAt := time.Now().UTC()
+		signal.Status = model.StatusClosed
+		signal.CloseReason = &reason
+		signal.ClosedAt = &closedAt
+	}
 	signal.UpdatedAt = time.Now().UTC()
 
 	var pipsCopy *float64
@@ -580,7 +587,7 @@ func TestIngestTPHitOutOfOrderKeepsHighestTPPips(t *testing.T) {
 
 	entry, err := svc.Ingest(context.Background(), IngestInput{
 		Symbol: "XAUSCALP", ChatID: "c1", Direction: "buy",
-		Zone: "3595 - 3605", TakeProfit: "3615 - 3625 - 3635",
+		Zone: "3595 - 3605", TakeProfit: "3615 - 3625 - 3635 - 3645",
 	})
 	if err != nil {
 		t.Fatalf("entry: %v", err)
@@ -612,6 +619,48 @@ func TestIngestTPHitOutOfOrderKeepsHighestTPPips(t *testing.T) {
 	signal := repo.signals[entry.Signal.ID]
 	if signal.HitTPCount != 3 || signal.TotalPips != 150 || len(repo.hits[entry.Signal.ID]) != 3 {
 		t.Fatalf("unexpected totals: count=%d pips=%v hits=%d", signal.HitTPCount, signal.TotalPips, len(repo.hits[entry.Signal.ID]))
+	}
+}
+
+func TestIngestFinalTPHitClosesSignalWithFullTPReason(t *testing.T) {
+	repo := newMockSignalRepository()
+	svc := NewSignalService(repo)
+
+	entry, err := svc.Ingest(context.Background(), IngestInput{
+		Symbol: "XAUSCALP", ChatID: "c1", Direction: "buy",
+		Zone: "3595 - 3605", TakeProfit: "3615 - 3625 - 3635",
+	})
+	if err != nil {
+		t.Fatalf("entry: %v", err)
+	}
+
+	tp1, err := svc.Ingest(context.Background(), IngestInput{
+		Symbol: "XAUSCALP", ChatID: "c1", Direction: "long", HitTP: "Profit : +50 PIPS", TPIndex: "1",
+	})
+	if err != nil || tp1.Signal.Status != model.StatusActive {
+		t.Fatalf("tp1 must stay active: result=%+v err=%v", tp1, err)
+	}
+
+	tp3, err := svc.Ingest(context.Background(), IngestInput{
+		Symbol: "XAUSCALP", ChatID: "c1", Direction: "long", HitTP: "Profit : +150 PIPS", TPIndex: "3",
+	})
+	if err != nil {
+		t.Fatalf("final tp: %v", err)
+	}
+	if tp3.Signal.Status != model.StatusClosed {
+		t.Fatalf("expected closed after final TP, got %q", tp3.Signal.Status)
+	}
+	if tp3.Signal.CloseReason == nil || *tp3.Signal.CloseReason != "full_tp" {
+		t.Fatalf("expected close_reason full_tp, got %v", tp3.Signal.CloseReason)
+	}
+	if tp3.Signal.ClosedAt == nil {
+		t.Fatal("expected closed_at set")
+	}
+	if tp3.Signal.HitTPCount != 3 || tp3.Signal.TotalPips != 150 {
+		t.Fatalf("unexpected totals: count=%d pips=%v", tp3.Signal.HitTPCount, tp3.Signal.TotalPips)
+	}
+	if repo.signals[entry.Signal.ID].Status != model.StatusClosed {
+		t.Fatal("stored signal must be closed")
 	}
 }
 

@@ -265,15 +265,16 @@ func (r *postgresSignalRepository) RecordTPHit(
 	defer tx.Rollback(ctx)
 
 	var currentCount int
+	var targetCount int
 	err = tx.QueryRow(
 		ctx,
-		`SELECT hit_tp_count
+		`SELECT hit_tp_count, jsonb_array_length(take_profit_targets)
 		 FROM signals
 		 WHERE id = $1 AND status = 'active' AND direction = $2
 		 FOR UPDATE`,
 		signalID,
 		string(direction),
-	).Scan(&currentCount)
+	).Scan(&currentCount, &targetCount)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, pgx.ErrNoRows
@@ -352,11 +353,24 @@ func (r *postgresSignalRepository) RecordTPHit(
 				WHEN $2::int > hit_tp_count THEN COALESCE($3::numeric(18,4), total_pips)
 				ELSE total_pips
 			END,
+			status = CASE
+				WHEN $4::int > 0 AND $2::int >= $4::int THEN 'closed'
+				ELSE status
+			END,
+			close_reason = CASE
+				WHEN $4::int > 0 AND $2::int >= $4::int THEN 'full_tp'
+				ELSE close_reason
+			END,
+			closed_at = CASE
+				WHEN $4::int > 0 AND $2::int >= $4::int THEN NOW()
+				ELSE closed_at
+			END,
 			updated_at = NOW()
 		 WHERE id = $1`,
 		signalID,
 		tpNumber,
 		floatPtrArg(pips),
+		targetCount,
 	); err != nil {
 		return nil, false, fmt.Errorf("update signal TP total: %w", err)
 	}
