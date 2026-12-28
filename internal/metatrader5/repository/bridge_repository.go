@@ -16,6 +16,7 @@ type BridgeRepository interface {
 	Create(ctx context.Context, bridge *model.Bridge) error
 	FindByAccountID(ctx context.Context, accountID uuid.UUID) (*model.Bridge, error)
 	FindByHostPort(ctx context.Context, host string, port int, excludeAccountID *uuid.UUID) (*model.Bridge, error)
+	ListAll(ctx context.Context) ([]*model.Bridge, error)
 	Update(ctx context.Context, bridge *model.Bridge) error
 	Delete(ctx context.Context, accountID uuid.UUID) (bool, error)
 }

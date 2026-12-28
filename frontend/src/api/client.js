@@ -305,11 +305,15 @@ export const positionsApi = {
 };
 
 export const bridgeApi = {
-  adminCommands: (params) => apiRequest(`/admin/bridge-commands${qs(params)}`),
-  adminRetry: (id) => apiRequest(`/admin/bridge-commands/${id}/retry`, { method: 'POST' }),
-  adminSync: (accountId) => apiRequest(`/admin/mt5-accounts/${accountId}/bridge-sync`, { method: 'POST' }),
-  adminReconcile: (accountId) => apiRequest(`/admin/mt5-accounts/${accountId}/bridge-reconcile`, { method: 'POST' }),
-  memberStatus: (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/bridge-status`)
+  adminList: () => apiRequest('/admin/bridges'),
+  get: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/bridge`),
+  create: (accountId, payload) => apiRequest(`/metatrader/accounts/${accountId}/bridge`, { method: 'POST', body: payload }),
+  update: (accountId, payload) => apiRequest(`/metatrader/accounts/${accountId}/bridge`, { method: 'PUT', body: payload }),
+  remove: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/bridge`, { method: 'DELETE' }),
+  rotateKey: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/bridge/rotate-key`, { method: 'POST' }),
+  envBlob: (accountId) => fetchBlob(`/metatrader/accounts/${accountId}/bridge/env`),
+  status: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/bridge/status`),
+  balance: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/bridge/balance`)
 };
 
 export const auditApi = {
@@ -326,6 +330,11 @@ export const orchestratorApi = {
   createVps: (payload) => apiRequest('/admin/orchestrator/vps', { method: 'POST', body: payload }),
   agentConfig: (vpsId, installDir) =>
     apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/agent-config${qs({ install_dir: installDir })}`),
+  getVps: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}`),
+  deleteVps: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}`, { method: 'DELETE' }),
+  deleteVpsBridge: (vpsId, installDir) =>
+    apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/bridge${qs({ install_dir: installDir })}`, { method: 'DELETE' }),
+  getVpsEnv: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/env`),
   rotateToken: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/rotate-token`, { method: 'POST' }),
   uploadEnv: (vpsId, payload) =>
     apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/upload-env`, { method: 'POST', body: payload }),
@@ -336,6 +345,7 @@ export const orchestratorApi = {
   createInstall: (payload) => apiRequest('/admin/orchestrator/installs', { method: 'POST', body: payload }),
   getInstall: (jobId) => apiRequest(`/admin/orchestrator/installs/${encodeURIComponent(jobId)}`),
   getInstallEvents: (jobId) => apiRequest(`/admin/orchestrator/installs/${encodeURIComponent(jobId)}/events`),
+  getInstallEnv: (jobId) => apiRequest(`/admin/orchestrator/installs/${encodeURIComponent(jobId)}/env`),
   manifest: () => apiRequest('/admin/orchestrator/artifacts/manifest'),
   buildArtifacts: (force = false) => apiRequest(`/admin/orchestrator/artifacts/build?force=${force ? 'true' : 'false'}`, { method: 'POST' })
 };

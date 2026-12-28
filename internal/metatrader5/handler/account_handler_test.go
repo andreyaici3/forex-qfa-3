@@ -82,6 +82,26 @@ func (f *fakeAccountUseCase) Update(
 	return f.account, f.err
 }
 
+func (f *fakeAccountUseCase) ListAdmin(ctx context.Context) ([]*mt5Model.Account, error) {
+	return []*mt5Model.Account{f.account}, f.err
+}
+
+func (f *fakeAccountUseCase) ExtendLicense(ctx context.Context, id uuid.UUID, months int) (*mt5Model.Account, error) {
+	return f.account, f.err
+}
+
+func (f *fakeAccountUseCase) ExtendLicenseDays(ctx context.Context, id uuid.UUID, days int) (*mt5Model.Account, error) {
+	return f.account, f.err
+}
+
+func (f *fakeAccountUseCase) SetLicenseExpiry(ctx context.Context, id uuid.UUID, expires time.Time) (*mt5Model.Account, error) {
+	return f.account, f.err
+}
+
+func (f *fakeAccountUseCase) RevokeLicense(ctx context.Context, id uuid.UUID) (*mt5Model.Account, error) {
+	return f.account, f.err
+}
+
 func (f *fakeAccountUseCase) Delete(
 	ctx context.Context,
 	userID uuid.UUID,

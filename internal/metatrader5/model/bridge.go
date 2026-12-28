@@ -13,13 +13,23 @@ type Bridge struct {
 	ID        uuid.UUID `json:"id"`
 	AccountID uuid.UUID `json:"account_id"`
 
-	Host string  `json:"host"`
-	Path *string `json:"path"`
-	Port int     `json:"port"`
+	Scheme string  `json:"scheme"`
+	Host   string  `json:"host"`
+	Path   *string `json:"path"`
+	Port   int     `json:"port"`
 
-	APIKeyEncrypted string `json:"-"`
+	APIKeyEncrypted        string `json:"-"`
+	HasAPIKey              bool   `json:"has_api_key"`
+	HasNotifyTelegramToken bool   `json:"has_notify_telegram_token"`
+	HasNotifyWebhookSecret bool   `json:"has_notify_webhook_secret"`
 
 	TerminalPath *string `json:"terminal_path"`
+
+	MT5Port                int    `json:"mt5_port"`
+	DefaultMagic           int64  `json:"default_magic"`
+	DefaultDeviationPoints int    `json:"default_deviation_points"`
+	DefaultComment         string `json:"default_comment"`
+	NotifyEnabled          bool   `json:"notify_enabled"`
 
 	NotifyTelegramTokenEncrypted *string `json:"-"`
 	NotifyTelegramChatID         *string `json:"notify_telegram_chat_id"`

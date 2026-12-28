@@ -97,7 +97,11 @@ func (s *BridgeService) callBridge(
 	ctx, cancel := context.WithTimeout(ctx, bridgeRequestTimeout)
 	defer cancel()
 
-	url := "http://" + BridgeAddress(bridge) + endpoint
+	scheme := strings.ToLower(strings.TrimSpace(bridge.Scheme))
+	if scheme != "https" {
+		scheme = "http"
+	}
+	url := scheme + "://" + BridgeAddress(bridge) + endpoint
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

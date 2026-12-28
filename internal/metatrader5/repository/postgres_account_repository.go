@@ -160,6 +160,59 @@ func (r *postgresAccountRepository) FindAllByUserID(
 	return accounts, nil
 }
 
+func (r *postgresAccountRepository) FindAll(
+	ctx context.Context,
+) ([]*model.Account, error) {
+	query := `
+		SELECT
+			a.id, a.user_id, a.name, a.login, a.password_encrypted,
+			a.server, a.broker, a.account_type, a.currency, a.expires_at,
+			a.created_at, a.updated_at, COALESCE(u.email, '')
+		FROM metatrader_accounts a
+		LEFT JOIN users u ON u.id = a.user_id
+		ORDER BY a.created_at DESC, a.id ASC
+	`
+
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("find all accounts: %w", err)
+	}
+	defer rows.Close()
+
+	accounts := make([]*model.Account, 0)
+
+	for rows.Next() {
+		var account model.Account
+		var expiresAt *time.Time
+		if err := rows.Scan(
+			&account.ID,
+			&account.UserID,
+			&account.Name,
+			&account.Login,
+			&account.PasswordEncrypted,
+			&account.Server,
+			&account.Broker,
+			&account.AccountType,
+			&account.Currency,
+			&expiresAt,
+			&account.CreatedAt,
+			&account.UpdatedAt,
+			&account.UserEmail,
+		); err != nil {
+			return nil, fmt.Errorf("scan account: %w", err)
+		}
+		account.ExpiresAt = expiresAt
+
+		accounts = append(accounts, &account)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate accounts: %w", err)
+	}
+
+	return accounts, nil
+}
+
 func (r *postgresAccountRepository) Update(
 	ctx context.Context,
 	account *model.Account,

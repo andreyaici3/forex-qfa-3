@@ -8,16 +8,20 @@ import (
 )
 
 type Config struct {
-	AppName          string
-	AppEnv           string
-	LogLevel         string
-	TradingMode      string
-	AllowLiveTrading bool
-	CORS             CORSConfig
-	Database         Database
-	JWT              JWTConfig
-	MetaTrader5      MetaTrader5Config
-	SignalAPIKey     string
+	AppName                string
+	AppEnv                 string
+	LogLevel               string
+	TradingMode            string
+	AllowLiveTrading       bool
+	CORS                   CORSConfig
+	Database               Database
+	JWT                    JWTConfig
+	MetaTrader5            MetaTrader5Config
+	SignalAPIKey           string
+	SignalAllowedChatID    string
+	MT5OrchestratorURL     string
+	MT5OrchestratorAPIKey  string
+	MT5OrchestratorTimeout time.Duration
 }
 
 // CORSConfig controls browser cross-origin access. Origins are parsed from a
@@ -88,6 +92,14 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("invalid JWT_ACCESS_TOKEN_TTL: %w", err)
 	}
 
+	orchTimeoutSec, err := getEnvInt("MT5_ORCHESTRATOR_TIMEOUT_SEC", 15)
+	if err != nil {
+		return nil, fmt.Errorf("invalid MT5_ORCHESTRATOR_TIMEOUT_SEC: %w", err)
+	}
+	if orchTimeoutSec <= 0 {
+		orchTimeoutSec = 15
+	}
+
 	cfg := &Config{
 		AppName: getEnv("APP_NAME", "forex-executor"),
 		AppEnv: strings.ToLower(
@@ -123,7 +135,11 @@ func Load() (*Config, error) {
 		MetaTrader5: MetaTrader5Config{
 			CredentialsKey: getEnv("MT5_CREDENTIALS_KEY", ""),
 		},
-		SignalAPIKey: getEnv("SIGNAL_API_KEY", ""),
+		SignalAPIKey:           getEnv("SIGNAL_API_KEY", ""),
+		SignalAllowedChatID:    strings.TrimSpace(getEnv("SIGNAL_ALLOWED_CHAT_ID", "")),
+		MT5OrchestratorURL:     strings.TrimSpace(getEnv("MT5_ORCHESTRATOR_URL", "http://192.168.0.105:8090")),
+		MT5OrchestratorAPIKey:  strings.TrimSpace(getEnv("MT5_ORCHESTRATOR_API_KEY", "")),
+		MT5OrchestratorTimeout: time.Duration(orchTimeoutSec) * time.Second,
 	}
 
 	if err := cfg.Validate(); err != nil {

@@ -76,6 +76,16 @@ func (r *mockAccountRepository) FindAllByUserID(
 	return result, nil
 }
 
+func (r *mockAccountRepository) FindAll(
+	ctx context.Context,
+) ([]*model.Account, error) {
+	result := make([]*model.Account, 0, len(r.accounts))
+	for _, account := range r.accounts {
+		result = append(result, account)
+	}
+	return result, nil
+}
+
 func (r *mockAccountRepository) Update(
 	ctx context.Context,
 	account *model.Account,

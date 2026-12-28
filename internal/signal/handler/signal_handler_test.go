@@ -22,12 +22,14 @@ type fakeSignalUseCase struct {
 	signal    *model.Signal
 	hits      []*model.SignalTPHit
 	err       error
+	called    bool
 	lastInput service.IngestInput
 	lastID    uuid.UUID
 	lastList  [4]any
 }
 
 func (f *fakeSignalUseCase) Ingest(ctx context.Context, input service.IngestInput) (*service.IngestResult, error) {
+	f.called = true
 	f.lastInput = input
 	return f.result, f.err
 }
@@ -42,10 +44,10 @@ func (f *fakeSignalUseCase) Get(ctx context.Context, id uuid.UUID) (*model.Signa
 	return f.signal, f.hits, f.err
 }
 
-func newSignalTestEngine(useCase SignalUseCase, apiKey string) *gin.Engine {
+func newSignalTestEngine(useCase SignalUseCase, apiKey string, allowedChatID ...string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	handler := NewSignalHandler(useCase)
+	handler := NewSignalHandler(useCase, allowedChatID...)
 	router.POST("/api/v1/signals/ingest", httpMiddleware.APIKey("X-API-KEY", apiKey), handler.Ingest)
 	router.GET("/api/v1/admin/signals", handler.List)
 	router.GET("/api/v1/admin/signals/:id", handler.Get)
@@ -123,6 +125,37 @@ func TestIngestEntrySuccess(t *testing.T) {
 	}
 	if len(useCase.lastInput.RawPayload) == 0 {
 		t.Fatal("expected raw payload forwarded")
+	}
+}
+
+func TestIngestIgnoresDifferentChatID(t *testing.T) {
+	useCase := &fakeSignalUseCase{
+		result: &service.IngestResult{Action: "entry_created", Signal: &model.Signal{ID: uuid.New()}},
+	}
+	router := newSignalTestEngine(useCase, "secret-key", "1234567890")
+
+	payload := map[string]any{
+		"symbol":      "NASDAQ",
+		"zone":        "Buy Zone: 27550 - 27528.5",
+		"direction":   "Buy",
+		"take_profit": "Target: 27571.5 - 27592.9",
+		"chat_id":     "999999999",
+	}
+	rec := performSignalRequest(router, http.MethodPost, "/api/v1/signals/ingest", "secret-key", payload)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for disallowed chat_id, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if useCase.called {
+		t.Fatal("service must not be called for disallowed chat_id")
+	}
+
+	payload["chat_id"] = "1234567890"
+	rec = performSignalRequest(router, http.MethodPost, "/api/v1/signals/ingest", "secret-key", payload)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for allowed chat_id, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !useCase.called {
+		t.Fatal("service must be called for allowed chat_id")
 	}
 }
 

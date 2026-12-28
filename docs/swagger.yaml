@@ -22,8 +22,18 @@ definitions:
     type: object
   handler.BridgeRequest:
     properties:
+      default_comment:
+        type: string
+      default_deviation_points:
+        type: integer
+      default_magic:
+        type: integer
       host:
         type: string
+      mt5_port:
+        type: integer
+      notify_enabled:
+        type: boolean
       notify_telegram_chat_id:
         type: string
       notify_telegram_token:
@@ -36,6 +46,8 @@ definitions:
         type: string
       port:
         type: integer
+      scheme:
+        type: string
       terminal_path:
         type: string
     required:
@@ -106,6 +118,15 @@ definitions:
         type: string
     required:
     - channel_id
+    type: object
+  handler.GrantLicenseRequest:
+    properties:
+      days:
+        type: integer
+      expires_at:
+        type: string
+      months:
+        type: integer
     type: object
   handler.IngestRequest:
     properties:
@@ -182,6 +203,17 @@ definitions:
         type: string
       enabled:
         type: boolean
+      entry_mode:
+        enum:
+        - market
+        - pending
+        type: string
+      entry_price_ref:
+        enum:
+        - zone_low
+        - zone_high
+        - zone_mid
+        type: string
       exit_mode:
         enum:
         - tp_sl
@@ -189,6 +221,8 @@ definitions:
         type: string
       lot:
         type: number
+      max_slippage_points:
+        type: integer
       opposite_close:
         type: boolean
       sl_mode:
@@ -304,8 +338,12 @@ definitions:
         - USC
       expires_at:
         type: string
+      has_mt5_password:
+        type: boolean
       id:
         type: string
+      is_active:
+        type: boolean
       login:
         type: string
       name:
@@ -313,6 +351,8 @@ definitions:
       server:
         type: string
       updated_at:
+        type: string
+      user_email:
         type: string
     type: object
   model.AccountType:
@@ -329,10 +369,26 @@ definitions:
         type: string
       created_at:
         type: string
+      default_comment:
+        type: string
+      default_deviation_points:
+        type: integer
+      default_magic:
+        type: integer
+      has_api_key:
+        type: boolean
+      has_notify_telegram_token:
+        type: boolean
+      has_notify_webhook_secret:
+        type: boolean
       host:
         type: string
       id:
         type: string
+      mt5_port:
+        type: integer
+      notify_enabled:
+        type: boolean
       notify_telegram_chat_id:
         type: string
       notify_webhook_url:
@@ -341,6 +397,8 @@ definitions:
         type: string
       port:
         type: integer
+      scheme:
+        type: string
       terminal_path:
         type: string
       updated_at:
@@ -539,6 +597,24 @@ definitions:
     - CurrencyUSD
     - CurrencyIDR
     - CurrencyUSC
+  model.EntryMode:
+    enum:
+    - market
+    - pending
+    type: string
+    x-enum-varnames:
+    - EntryModeMarket
+    - EntryModePending
+  model.EntryPriceRef:
+    enum:
+    - zone_low
+    - zone_high
+    - zone_mid
+    type: string
+    x-enum-varnames:
+    - EntryPriceZoneLow
+    - EntryPriceZoneHigh
+    - EntryPriceZoneMid
   model.ExitMode:
     enum:
     - tp_sl
@@ -637,6 +713,14 @@ definitions:
         $ref: '#/definitions/internal_metatrader5_model.Direction'
       enabled:
         type: boolean
+      entry_mode:
+        allOf:
+        - $ref: '#/definitions/model.EntryMode'
+        enum:
+        - market
+        - pending
+      entry_price_ref:
+        $ref: '#/definitions/model.EntryPriceRef'
       exit_mode:
         allOf:
         - $ref: '#/definitions/model.ExitMode'
@@ -647,6 +731,8 @@ definitions:
         type: string
       lot:
         type: number
+      max_slippage_points:
+        type: integer
       opposite_close:
         type: boolean
       sl_mode:
@@ -810,6 +896,180 @@ info:
   title: Forex QFA API
   version: "1.0"
 paths:
+  /api/v1/admin/bridges:
+    get:
+      description: List all bridges across accounts. Secrets are never included.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    items:
+                      $ref: '#/definitions/model.Bridge'
+                    type: array
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List all MetaTrader bridges (admin)
+      tags:
+      - MetaTrader Bridges
+  /api/v1/admin/mt5-accounts:
+    get:
+      description: List all MetaTrader accounts across members for admin management.
+        Passwords and bridge secrets are never included.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    items:
+                      $ref: '#/definitions/model.Account'
+                    type: array
+                  type: object
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List all MetaTrader accounts (admin)
+      tags:
+      - MetaTrader Accounts
+  /api/v1/admin/mt5-accounts/{id}/license:
+    delete:
+      description: Clear account expires_at so the account becomes inactive. Admin
+        only.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Account'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Revoke a MetaTrader account license
+      tags:
+      - MetaTrader Accounts
+    post:
+      consumes:
+      - application/json
+      description: Set/extend account expires_at. Send exactly one of months, days,
+        or expires_at (RFC3339). Admin only.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: License payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.GrantLicenseRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/model.Account'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Grant or extend a MetaTrader account license
+      tags:
+      - MetaTrader Accounts
   /api/v1/admin/signals:
     get:
       description: List signal history with optional filters. Admin only.
@@ -1487,6 +1747,82 @@ paths:
       summary: Assign a channel to a member
       tags:
       - Subscriptions
+  /api/v1/me/mt5-accounts/{id}/bridge-account:
+    get:
+      description: Verify ownership, call bridge GET /account/info, and return masked
+        endpoint details.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Check the MT5 account info through the bridge
+      tags:
+      - MetaTrader Bridges
+  /api/v1/me/mt5-accounts/{id}/bridge-health:
+    get:
+      description: Verify the authenticated member owns the account, call the bridge
+        GET /health, and return masked endpoint details.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Check the bridge health for the member's account
+      tags:
+      - MetaTrader Bridges
   /api/v1/me/signals:
     get:
       description: List recorded signals visible to the authenticated member. Subscription
@@ -2415,7 +2751,8 @@ paths:
         take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp
         and optional tp_index (duplicate hits are ignored). Opposite direction for
         the same symbol and chat_id closes the previous active signal. Protected by
-        X-API-KEY header.
+        X-API-KEY header. If SIGNAL_ALLOWED_CHAT_ID is configured, payloads from other
+        chat_id values are acknowledged with 200 OK but not processed.
       parameters:
       - description: API Key
         in: header

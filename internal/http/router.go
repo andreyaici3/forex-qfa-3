@@ -12,6 +12,7 @@ import (
 	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
+	orchestratorHandler "github.com/andreyaici3/forex-qfa-3/internal/orchestrator"
 	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
 	"github.com/andreyaici3/forex-qfa-3/internal/web"
@@ -29,6 +30,7 @@ type Router struct {
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
 	signalHandler       *signalHandler.SignalHandler
+	orchestratorHandler *orchestratorHandler.Handler
 	signalAPIKey        string
 	logger              *slog.Logger
 	cors                httpMiddleware.CORS
@@ -43,6 +45,7 @@ func NewRouter(
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	signalHandler *signalHandler.SignalHandler,
+	orchestratorHandler *orchestratorHandler.Handler,
 	signalAPIKey string,
 	logger *slog.Logger,
 	cors httpMiddleware.CORS,
@@ -62,6 +65,7 @@ func NewRouter(
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
 		signalHandler:       signalHandler,
+		orchestratorHandler: orchestratorHandler,
 		signalAPIKey:        signalAPIKey,
 		logger:              logger,
 		cors:                cors,
@@ -96,6 +100,7 @@ func (r *Router) Setup() *gin.Engine {
 		r.registerChannelRoutes(api)
 		r.registerSubscriptionRoutes(api)
 		r.registerSignalRoutes(api)
+		r.registerOrchestratorRoutes(api)
 	}
 
 	// Embedded frontend: serve the SPA for everything not handled above.
@@ -120,6 +125,26 @@ func (r *Router) registerAuthRoutes(api *gin.RouterGroup) {
 }
 
 func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
+	adminAccounts := api.Group("/admin/mt5-accounts")
+	adminAccounts.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminAccounts.GET("", r.accountHandler.ListAdmin)
+		adminAccounts.POST("/:id/license", r.accountHandler.GrantLicense)
+		adminAccounts.DELETE("/:id/license", r.accountHandler.RevokeLicense)
+	}
+
+	adminBridges := api.Group("/admin/bridges")
+	adminBridges.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminBridges.GET("", r.bridgeHandler.ListAll)
+	}
+
 	accounts := api.Group("/metatrader/accounts")
 	accounts.Use(r.authMiddleware.Authenticate())
 	{
@@ -138,6 +163,13 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 		strategies.GET("/:id", r.strategyHandler.Get)
 		strategies.PUT("/:id", r.strategyHandler.Update)
 		strategies.DELETE("/:id", r.strategyHandler.Delete)
+	}
+
+	memberAccounts := api.Group("/me/mt5-accounts")
+	memberAccounts.Use(r.authMiddleware.Authenticate())
+	{
+		memberAccounts.GET("/:id/bridge-health", r.bridgeHandler.MemberHealth)
+		memberAccounts.GET("/:id/bridge-account", r.bridgeHandler.MemberAccount)
 	}
 }
 
@@ -160,6 +192,19 @@ func (r *Router) registerBridgeRoutes(api *gin.RouterGroup) {
 		bridges.GET("/status", r.bridgeHandler.CheckStatus)
 		bridges.GET("/balance", r.bridgeHandler.CheckBalance)
 	}
+}
+
+func (r *Router) registerOrchestratorRoutes(api *gin.RouterGroup) {
+	if r.orchestratorHandler == nil {
+		return
+	}
+
+	orch := api.Group("/admin/orchestrator")
+	orch.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	r.orchestratorHandler.RegisterRoutes(orch)
 }
 
 func (r *Router) registerChannelRoutes(api *gin.RouterGroup) {

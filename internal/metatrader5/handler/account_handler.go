@@ -2,12 +2,15 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
+	"github.com/andreyaici3/forex-qfa-3/internal/masking"
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
 	"github.com/gin-gonic/gin"
@@ -20,16 +23,75 @@ type AccountUseCase interface {
 	Get(ctx context.Context, userID uuid.UUID, id uuid.UUID) (*model.Account, error)
 	Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, input service.UpdateAccountInput) (*model.Account, error)
 	Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error
+	ListAdmin(ctx context.Context) ([]*model.Account, error)
+	ExtendLicense(ctx context.Context, id uuid.UUID, months int) (*model.Account, error)
+	ExtendLicenseDays(ctx context.Context, id uuid.UUID, days int) (*model.Account, error)
+	SetLicenseExpiry(ctx context.Context, id uuid.UUID, expires time.Time) (*model.Account, error)
+	RevokeLicense(ctx context.Context, id uuid.UUID) (*model.Account, error)
+}
+
+type memberBridgeLookup interface {
+	FindByAccountID(ctx context.Context, accountID uuid.UUID) (*model.Bridge, error)
 }
 
 type AccountHandler struct {
 	accountService AccountUseCase
+	bridgeLookup   memberBridgeLookup
 }
 
-func NewAccountHandler(accountService AccountUseCase) *AccountHandler {
-	return &AccountHandler{
+func NewAccountHandler(accountService AccountUseCase, bridgeLookup ...memberBridgeLookup) *AccountHandler {
+	handler := &AccountHandler{
 		accountService: accountService,
 	}
+	if len(bridgeLookup) > 0 {
+		handler.bridgeLookup = bridgeLookup[0]
+	}
+	return handler
+}
+
+// memberAccountView masks bridge endpoint details before returning an account
+// to a member. Admin endpoints return raw data separately.
+func (h *AccountHandler) memberAccountView(ctx context.Context, account *model.Account) map[string]any {
+	if account == nil {
+		return nil
+	}
+	raw, _ := json.Marshal(account)
+	var view map[string]any
+	_ = json.Unmarshal(raw, &view)
+	if view == nil {
+		view = map[string]any{}
+	}
+	if h.bridgeLookup == nil {
+		return view
+	}
+	bridge, err := h.bridgeLookup.FindByAccountID(ctx, account.ID)
+	if err != nil || bridge == nil {
+		return view
+	}
+	scheme := bridge.Scheme
+	if scheme == "" {
+		scheme = "http"
+	}
+	view["bridge_scheme"] = scheme
+	view["bridge_host"] = masking.Host(bridge.Host)
+	view["bridge_port"] = masking.Port(bridge.Port)
+	if bridge.Path != nil && *bridge.Path != "" {
+		view["bridge_path"] = masking.Path(*bridge.Path)
+	}
+	if bridge.MT5Port > 0 {
+		view["mt5_port"] = masking.Port(bridge.MT5Port)
+	}
+	if bridge.TerminalPath != nil && *bridge.TerminalPath != "" {
+		view["mt5_terminal_path"] = masking.Path(*bridge.TerminalPath)
+	}
+	if bridge.NotifyWebhookURL != nil && *bridge.NotifyWebhookURL != "" {
+		view["mt5_notify_webhook_url"] = masking.Endpoint(*bridge.NotifyWebhookURL)
+	}
+	view["bridge_configured"] = bridge.Host != "" && bridge.Port > 0 && bridge.APIKeyEncrypted != ""
+	view["has_bridge_api_key"] = bridge.APIKeyEncrypted != ""
+	view["has_mt5_notify_telegram_token"] = bridge.NotifyTelegramTokenEncrypted != nil && *bridge.NotifyTelegramTokenEncrypted != ""
+	view["has_mt5_notify_webhook_secret"] = bridge.NotifyWebhookSecretEncrypted != nil && *bridge.NotifyWebhookSecretEncrypted != ""
+	return view
 }
 
 type CreateAccountRequest struct {
@@ -99,7 +161,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 		"account_id", account.ID,
 	)
 
-	response.Success(c, http.StatusCreated, "MetaTrader account created successfully", account)
+	response.Success(c, http.StatusCreated, "MetaTrader account created successfully", h.memberAccountView(c.Request.Context(), account))
 }
 
 // List godoc
@@ -124,7 +186,127 @@ func (h *AccountHandler) List(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "MetaTrader accounts retrieved successfully", accounts)
+	views := make([]map[string]any, 0, len(accounts))
+	for _, account := range accounts {
+		views = append(views, h.memberAccountView(c.Request.Context(), account))
+	}
+	response.Success(c, http.StatusOK, "MetaTrader accounts retrieved successfully", views)
+}
+
+// ListAdmin godoc
+// @Summary List all MetaTrader accounts (admin)
+// @Description List all MetaTrader accounts across members for admin management. Passwords and bridge secrets are never included.
+// @Tags MetaTrader Accounts
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope{data=map[string][]model.Account}
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/admin/mt5-accounts [get]
+func (h *AccountHandler) ListAdmin(c *gin.Context) {
+	accounts, err := h.accountService.ListAdmin(c.Request.Context())
+	if err != nil {
+		h.handleAccountError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "MetaTrader accounts retrieved successfully", gin.H{
+		"accounts": accounts,
+	})
+}
+
+type GrantLicenseRequest struct {
+	Months    *int    `json:"months"`
+	Days      *int    `json:"days"`
+	ExpiresAt *string `json:"expires_at"`
+}
+
+// GrantLicense godoc
+// @Summary Grant or extend a MetaTrader account license
+// @Description Set/extend account expires_at. Send exactly one of months, days, or expires_at (RFC3339). Admin only.
+// @Tags MetaTrader Accounts
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Account ID"
+// @Param request body GrantLicenseRequest true "License payload"
+// @Success 200 {object} response.Envelope{data=model.Account}
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/admin/mt5-accounts/{id}/license [post]
+func (h *AccountHandler) GrantLicense(c *gin.Context) {
+	accountID, ok := parseAccountID(c)
+	if !ok {
+		return
+	}
+	var req GrantLicenseRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "invalid request body")
+		return
+	}
+	provided := 0
+	for _, set := range []bool{req.Months != nil, req.Days != nil, req.ExpiresAt != nil} {
+		if set {
+			provided++
+		}
+	}
+	if provided != 1 {
+		response.BadRequest(c, "send exactly one of months, days, or expires_at")
+		return
+	}
+	var (
+		account *model.Account
+		err     error
+	)
+	switch {
+	case req.Months != nil:
+		account, err = h.accountService.ExtendLicense(c.Request.Context(), accountID, *req.Months)
+	case req.Days != nil:
+		account, err = h.accountService.ExtendLicenseDays(c.Request.Context(), accountID, *req.Days)
+	default:
+		expires, parseErr := time.Parse(time.RFC3339, *req.ExpiresAt)
+		if parseErr != nil {
+			response.BadRequest(c, "expires_at must be in RFC3339 format")
+			return
+		}
+		account, err = h.accountService.SetLicenseExpiry(c.Request.Context(), accountID, expires)
+	}
+	if err != nil {
+		h.handleAccountError(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, "MetaTrader account license updated successfully", account)
+}
+
+// RevokeLicense godoc
+// @Summary Revoke a MetaTrader account license
+// @Description Clear account expires_at so the account becomes inactive. Admin only.
+// @Tags MetaTrader Accounts
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Account ID"
+// @Success 200 {object} response.Envelope{data=model.Account}
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/admin/mt5-accounts/{id}/license [delete]
+func (h *AccountHandler) RevokeLicense(c *gin.Context) {
+	accountID, ok := parseAccountID(c)
+	if !ok {
+		return
+	}
+	account, err := h.accountService.RevokeLicense(c.Request.Context(), accountID)
+	if err != nil {
+		h.handleAccountError(c, err)
+		return
+	}
+	response.Success(c, http.StatusOK, "MetaTrader account license revoked successfully", account)
 }
 
 // Get godoc
@@ -161,7 +343,7 @@ func (h *AccountHandler) Get(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, http.StatusOK, "MetaTrader account retrieved successfully", account)
+	response.Success(c, http.StatusOK, "MetaTrader account retrieved successfully", h.memberAccountView(c.Request.Context(), account))
 }
 
 // Update godoc
@@ -219,7 +401,7 @@ func (h *AccountHandler) Update(c *gin.Context) {
 		"account_id", account.ID,
 	)
 
-	response.Success(c, http.StatusOK, "MetaTrader account updated successfully", account)
+	response.Success(c, http.StatusOK, "MetaTrader account updated successfully", h.memberAccountView(c.Request.Context(), account))
 }
 
 // Delete godoc
@@ -295,7 +477,8 @@ func (h *AccountHandler) handleAccountError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBrokerRequired),
 		errors.Is(err, service.ErrBrokerTooLong),
 		errors.Is(err, service.ErrAccountTypeInvalid),
-		errors.Is(err, service.ErrCurrencyInvalid):
+		errors.Is(err, service.ErrCurrencyInvalid),
+		errors.Is(err, service.ErrLicenseInvalid):
 
 		response.BadRequest(c, err.Error())
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -61,6 +62,8 @@ function SummaryTile({ label, value, color, sub }) {
 }
 
 export default function Billing() {
+  const location = useLocation();
+  const requestedAccountId = location.state?.accountId || '';
   const [accounts, setAccounts] = useState([]);
   const [summary, setSummary] = useState(null);
   const [payments, setPayments] = useState([]);
@@ -91,7 +94,10 @@ export default function Billing() {
       setSummary(sumData);
       setPayments(payData?.payments || []);
       setInvite(inviteData);
-      if (list.length && !accountId) setAccountId(list[0].id);
+      if (list.length && !accountId) {
+        const exists = requestedAccountId && list.some((a) => a.id === requestedAccountId);
+        setAccountId(exists ? requestedAccountId : list[0].id);
+      }
     } catch (err) {
       setError(err.message || 'Gagal memuat data langganan');
     } finally {

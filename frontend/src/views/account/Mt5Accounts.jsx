@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import Alert from '@mui/material/Alert';
 import Avatar from '@mui/material/Avatar';
@@ -30,14 +31,16 @@ import Typography from '@mui/material/Typography';
 
 import AddIcon from '@mui/icons-material/Add';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
+import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
-import { mt5Api } from 'api/client';
+import { bridgeApi, mt5Api } from 'api/client';
 
 const emptyAccountForm = {
   name: '',
@@ -60,6 +63,9 @@ const emptyStrategyForm = () => ({
   broker_symbol: '',
   direction: 'both',
   lot: '0.10',
+  entry_mode: 'market',
+  entry_price_ref: '',
+  max_slippage_points: '',
   enabled: true,
   exit_mode: 'tp_sl',
   tp_mode: '',
@@ -92,9 +98,9 @@ function isExpired(acc) {
 }
 
 function statusChip(acc) {
-  if (isExpired(acc)) return { label: 'Expired', color: 'error' };
-  if (acc.account_type === 'live') return { label: 'Live', color: 'warning' };
-  return { label: 'Demo', color: 'info' };
+  if (!acc?.expires_at) return { label: 'Nonaktif', color: 'default' };
+  if (isExpired(acc)) return { label: 'Expired', color: 'warning' };
+  return { label: 'Aktif', color: 'success' };
 }
 
 function formatDate(v) {
@@ -121,6 +127,9 @@ function strategyToForm(strategy) {
     broker_symbol: strategy.broker_symbol || '',
     direction: strategy.direction || 'both',
     lot: optionalNumberString(strategy.lot, '0.10'),
+    entry_mode: strategy.entry_mode || 'market',
+    entry_price_ref: strategy.entry_price_ref || '',
+    max_slippage_points: optionalNumberString(strategy.max_slippage_points),
     enabled: Boolean(strategy.enabled),
     exit_mode: strategy.exit_mode || 'tp_sl',
     tp_mode: strategy.tp_mode || '',
@@ -137,6 +146,27 @@ function strategyToForm(strategy) {
     trail_be_offset: optionalNumberString(strategy.trail_be_offset, '0'),
     opposite_close: Boolean(strategy.opposite_close)
   };
+}
+
+const entryPriceRefLabels = {
+  zone_low: 'Zona Bawah (Low)',
+  zone_high: 'Zona Atas (High)',
+  zone_mid: 'Tengah Zona (Mid)'
+};
+
+function entryPriceRefLabel(value) {
+  return entryPriceRefLabels[value] || value || '-';
+}
+
+function strategyEntryLabel(strategy) {
+  if (strategy.entry_mode === 'pending') {
+    return `Pending @ ${entryPriceRefLabel(strategy.entry_price_ref)}`;
+  }
+  const parts = ['Market'];
+  if (strategy.max_slippage_points !== undefined && strategy.max_slippage_points !== null) {
+    parts.push(`max slip ${strategy.max_slippage_points} pts`);
+  }
+  return parts.join(' · ');
 }
 
 function symbolExitLabel(sym) {
@@ -195,6 +225,7 @@ function InfoRow({ icon, label, children }) {
 }
 
 export default function Mt5Accounts() {
+  const navigate = useNavigate();
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -218,6 +249,13 @@ export default function Mt5Accounts() {
   const [stratForm, setStratForm] = useState(emptyStrategyForm);
   const [stratFormError, setStratFormError] = useState('');
   const [stratSaving, setStratSaving] = useState(false);
+
+  const [checking, setChecking] = useState('');
+  const [checkOpen, setCheckOpen] = useState(false);
+  const [checkType, setCheckType] = useState('');
+  const [checkAccount, setCheckAccount] = useState(null);
+  const [checkData, setCheckData] = useState(null);
+  const [checkError, setCheckError] = useState('');
 
   const load = useCallback(async () => {
     setError('');
@@ -333,6 +371,23 @@ export default function Mt5Accounts() {
     }
   };
 
+  const openCheck = async (acc, type) => {
+    setChecking(`${acc.id}:${type}`);
+    setCheckAccount(acc);
+    setCheckType(type);
+    setCheckData(null);
+    setCheckError('');
+    setCheckOpen(true);
+    try {
+      const data = type === 'health' ? await bridgeApi.memberHealth(acc.id) : await bridgeApi.memberAccount(acc.id);
+      setCheckData(data);
+    } catch (err) {
+      setCheckError(err.message || (type === 'health' ? 'Gagal check health bridge' : 'Gagal check akun MT5'));
+    } finally {
+      setChecking('');
+    }
+  };
+
   const loadStrategies = useCallback(async (accountId) => {
     setStratLoading(true);
     setStratError('');
@@ -400,15 +455,40 @@ export default function Mt5Accounts() {
     }
 
     const exitMode = stratForm.exit_mode || 'tp_sl';
+    const entryMode = stratForm.entry_mode || 'market';
+    if (!['market', 'pending'].includes(entryMode)) {
+      setStratFormError('Mode entry tidak valid');
+      return;
+    }
     const payload = {
       symbol,
       broker_symbol: brokerSymbol,
       enabled: Boolean(stratForm.enabled),
       direction: stratForm.direction || 'both',
       lot,
+      entry_mode: entryMode,
       exit_mode: exitMode,
       opposite_close: Boolean(stratForm.opposite_close)
     };
+
+    if (entryMode === 'pending') {
+      if (!stratForm.entry_price_ref) {
+        setStratFormError('Pilih harga zona untuk pending order');
+        return;
+      }
+      if (!['zone_low', 'zone_high', 'zone_mid'].includes(stratForm.entry_price_ref)) {
+        setStratFormError('Harga zona pending order tidak valid');
+        return;
+      }
+      payload.entry_price_ref = stratForm.entry_price_ref;
+    } else if (String(stratForm.max_slippage_points ?? '').trim() !== '') {
+      const slip = Number(stratForm.max_slippage_points);
+      if (!Number.isInteger(slip) || slip < 0 || slip > 10000) {
+        setStratFormError('Max slippage harus bilangan bulat 0-10000 points');
+        return;
+      }
+      payload.max_slippage_points = slip;
+    }
 
     if (exitMode === 'trailing') {
       const trailMode = stratForm.trail_mode || 'distance';
@@ -529,9 +609,9 @@ export default function Mt5Accounts() {
   };
 
   const totalAccounts = accounts.length;
-  const demoAccounts = accounts.filter((a) => a.account_type === 'demo').length;
-  const liveAccounts = accounts.filter((a) => a.account_type === 'live').length;
-  const expiredAccounts = accounts.filter(isExpired).length;
+  const activeAccounts = accounts.filter((a) => a.is_active).length;
+  const expiredAccounts = accounts.filter((a) => a.expires_at && !a.is_active).length;
+  const inactiveAccounts = accounts.filter((a) => !a.expires_at).length;
 
   return (
     <MainCard
@@ -551,13 +631,13 @@ export default function Mt5Accounts() {
               <SummaryTile label="Total Akun" value={totalAccounts} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Demo" value={demoAccounts} color="info.main" />
+              <SummaryTile label="Aktif" value={activeAccounts} color="success.main" />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Live" value={liveAccounts} color="warning.main" />
+              <SummaryTile label="Expired" value={expiredAccounts} color="warning.main" />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Expired" value={expiredAccounts} color="error.main" />
+              <SummaryTile label="Nonaktif" value={inactiveAccounts} color="text.secondary" />
             </Grid>
           </Grid>
         )}
@@ -581,6 +661,9 @@ export default function Mt5Accounts() {
           <Grid container spacing={2}>
             {accounts.map((acc) => {
               const chip = statusChip(acc);
+              const bridgeText = acc.bridge_host
+                ? `${acc.bridge_scheme || 'http'}://${acc.bridge_host}${acc.bridge_port ? `:${acc.bridge_port}` : ''}${acc.bridge_path || ''}`
+                : null;
               return (
                 <Grid key={acc.id} size={{ xs: 12, md: 6, xl: 4 }}>
                   <Card
@@ -598,8 +681,8 @@ export default function Mt5Accounts() {
                         <Stack direction="row" spacing={1.5} alignItems="center">
                           <Avatar
                             sx={{
-                              bgcolor: acc.account_type === 'live' ? 'warning.light' : 'primary.light',
-                              color: acc.account_type === 'live' ? 'warning.dark' : 'primary.dark',
+                              bgcolor: acc.is_active ? 'success.light' : 'grey.200',
+                              color: acc.is_active ? 'success.dark' : 'text.secondary',
                               fontWeight: 700,
                               width: 44,
                               height: 44
@@ -637,9 +720,14 @@ export default function Mt5Accounts() {
                           <InfoRow icon={<AccountBalanceWalletOutlinedIcon />} label="Mata Uang">
                             <Chip size="small" variant="outlined" label={acc.currency || 'USD'} color="primary" />
                           </InfoRow>
+                          <InfoRow icon={<LinkOutlinedIcon />} label="Bridge">
+                            <Typography variant="body2" color={bridgeText ? 'text.primary' : 'text.secondary'} noWrap>
+                              {bridgeText || 'Belum diatur admin'}
+                            </Typography>
+                          </InfoRow>
                           <InfoRow icon={<CalendarMonthOutlinedIcon />} label="Kadaluarsa">
                             <Typography variant="body2" color="text.secondary">
-                              {acc.expires_at ? formatDate(acc.expires_at) : 'Tidak ada masa berlaku'}
+                              {acc.expires_at ? formatDate(acc.expires_at) : 'Nonaktif (belum ada lisensi)'}
                             </Typography>
                           </InfoRow>
                         </Stack>
@@ -647,42 +735,71 @@ export default function Mt5Accounts() {
                     </Box>
 
                     <Divider />
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      useFlexGap
-                      flexWrap="wrap"
-                      sx={{ p: 1.5, bgcolor: 'action.hover', mt: 'auto' }}
-                    >
-                      <Button
-                        size="small"
-                        variant="contained"
-                        startIcon={<TuneOutlinedIcon />}
-                        onClick={() => openStrategies(acc)}
-                        sx={{ textTransform: 'none' }}
-                      >
-                        Strategy
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        startIcon={<EditOutlinedIcon />}
-                        onClick={() => openEdit(acc)}
-                        sx={{ textTransform: 'none' }}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color="error"
-                        startIcon={<DeleteOutlineIcon />}
-                        onClick={() => handleDelete(acc)}
-                        disabled={busyId === acc.id}
-                        sx={{ textTransform: 'none', ml: 'auto' }}
-                      >
-                        Hapus
-                      </Button>
+                    <Stack spacing={1} sx={{ p: 1.5, bgcolor: 'action.hover', mt: 'auto' }}>
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+                        <Button
+                          size="small"
+                          variant="contained"
+                          startIcon={<TuneOutlinedIcon />}
+                          onClick={() => openStrategies(acc)}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          Strategy
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="success"
+                          startIcon={<CalendarMonthOutlinedIcon />}
+                          onClick={() => navigate('/account/billing', { state: { accountId: acc.id } })}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          Perpanjang
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<EditOutlinedIcon />}
+                          onClick={() => openEdit(acc)}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          startIcon={<DeleteOutlineIcon />}
+                          onClick={() => handleDelete(acc)}
+                          disabled={busyId === acc.id}
+                          sx={{ textTransform: 'none', ml: 'auto' }}
+                        >
+                          Hapus
+                        </Button>
+                      </Stack>
+                      <Divider flexItem />
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                        <Button
+                          size="small"
+                          variant="text"
+                          startIcon={<CheckCircleOutlineIcon />}
+                          onClick={() => openCheck(acc, 'health')}
+                          disabled={checking === `${acc.id}:health`}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          {checking === `${acc.id}:health` ? 'Mengecek...' : 'Check Health'}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="text"
+                          startIcon={<AccountBalanceWalletOutlinedIcon />}
+                          onClick={() => openCheck(acc, 'account')}
+                          disabled={checking === `${acc.id}:account`}
+                          sx={{ textTransform: 'none' }}
+                        >
+                          {checking === `${acc.id}:account` ? 'Mengecek...' : 'Check Akun'}
+                        </Button>
+                      </Stack>
                     </Stack>
                   </Card>
                 </Grid>
@@ -838,6 +955,9 @@ export default function Mt5Accounts() {
                           <Typography variant="body2">
                             {directionLabel(strategy.direction)} · lot {strategy.lot}
                           </Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {strategyEntryLabel(strategy)}
+                          </Typography>
                         </TableCell>
                         <TableCell>
                           <Typography variant="caption" color="text.secondary">
@@ -950,6 +1070,59 @@ export default function Mt5Accounts() {
                     }
                     label="Strategy aktif"
                   />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 4 }}>
+                  <FormControl fullWidth>
+                    <InputLabel id="strategy-entry-mode-label">Mode Entry</InputLabel>
+                    <Select
+                      labelId="strategy-entry-mode-label"
+                      label="Mode Entry"
+                      value={stratForm.entry_mode}
+                      onChange={(e) => setStratField('entry_mode', e.target.value)}
+                    >
+                      <MenuItem value="market">Market Order</MenuItem>
+                      <MenuItem value="pending">Pending Order (Limit)</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                {stratForm.entry_mode === 'pending' ? (
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <FormControl fullWidth>
+                      <InputLabel id="strategy-entry-price-ref-label">Harga Pending</InputLabel>
+                      <Select
+                        labelId="strategy-entry-price-ref-label"
+                        label="Harga Pending"
+                        value={stratForm.entry_price_ref}
+                        onChange={(e) => setStratField('entry_price_ref', e.target.value)}
+                      >
+                        <MenuItem value="" disabled>
+                          Pilih harga zona
+                        </MenuItem>
+                        <MenuItem value="zone_low">Zona Bawah (Low)</MenuItem>
+                        <MenuItem value="zone_high">Zona Atas (High)</MenuItem>
+                        <MenuItem value="zone_mid">Tengah Zona (Mid)</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                ) : (
+                  <Grid size={{ xs: 12, sm: 4 }}>
+                    <TextField
+                      fullWidth
+                      label="Max Slippage (points, opsional)"
+                      type="number"
+                      value={stratForm.max_slippage_points}
+                      onChange={(e) => setStratField('max_slippage_points', e.target.value)}
+                      helperText="Kosongkan = pakai default bridge/akun"
+                      slotProps={{ htmlInput: { min: '0', max: '10000', step: '1' } }}
+                    />
+                  </Grid>
+                )}
+                <Grid size={{ xs: 12 }}>
+                  <Alert severity="info">
+                    {stratForm.entry_mode === 'pending'
+                      ? 'Pending order = limit order di harga zona yang dipilih. Fill terjadi di harga diminta atau lebih baik; risiko utama adalah order tidak tereksekusi jika harga tidak menyentuh zona. Slippage market tidak berlaku.'
+                      : 'Market order = eksekusi di harga pasar. Slippage dibatasi Max Slippage (deviation points); jika harga bergeser lebih dari batas order bisa ditolak/gagal, jika masih dalam batas TP/SL dihitung dari harga fill aktual sehingga bisa menggeser risk/reward.'}
+                  </Alert>
                 </Grid>
                 <Grid size={{ xs: 12, sm: 4 }}>
                   <FormControl fullWidth>
@@ -1153,6 +1326,87 @@ export default function Mt5Accounts() {
           </DialogActions>
         </form>
       </Dialog>
-    </MainCard>
+    
+      <Dialog open={checkOpen} onClose={() => setCheckOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>
+          {checkType === 'health' ? 'Check Health Bridge' : 'Check Akun MT5'} — {checkAccount?.name}
+        </DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            {checkAccount && (
+              <Typography variant="caption" color="text.secondary">
+                {checkAccount.bridge_host
+                  ? `${checkAccount.bridge_scheme || 'http'}://${checkAccount.bridge_host}:${checkAccount.bridge_port}${checkAccount.bridge_path || ''}`
+                  : 'Bridge belum diatur admin'}
+                {checkData?.checked_at ? ` · dicek ${formatDate(checkData.checked_at)}` : ''}
+              </Typography>
+            )}
+            {checkError && <Alert severity="error">{checkError}</Alert>}
+            {checkData && checkType === 'health' && (
+              <>
+                <Alert severity={checkData.healthy ? 'success' : 'error'}>
+                  {checkData.healthy
+                    ? `Bridge healthy di ${checkData.host}:${checkData.port} · latency ${checkData.latency_ms} ms`
+                    : `Bridge tidak sehat: ${checkData.message || 'tidak ada respon'}${checkData.latency_ms !== undefined ? ` (${checkData.latency_ms} ms)` : ''}`}
+                </Alert>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  <Chip size="small" label={`Host ${checkData.host || '-'}`} variant="outlined" />
+                  <Chip size="small" label={`Port ${checkData.port || '-'}`} variant="outlined" />
+                  <Chip size="small" label={`Latency ${checkData.latency_ms ?? 0} ms`} variant="outlined" />
+                  {checkData.mt5_connected !== undefined && (
+                    <Chip size="small" label={`MT5 ${checkData.mt5_connected ? 'connected' : 'disconnected'}`} variant="outlined" />
+                  )}
+                </Stack>
+              </>
+            )}
+            {checkData && checkType === 'account' && (
+              <>
+                <Alert severity="success">Akun MT5 berhasil dibaca dari bridge.</Alert>
+                {checkData.account ? (
+                  <TableContainer component={Card} variant="outlined">
+                    <Table size="small">
+                      <TableBody>
+                        {Object.entries(checkData.account).map(([key, value]) => (
+                          <TableRow key={key}>
+                            <TableCell sx={{ width: '45%', color: 'text.secondary', textTransform: 'capitalize' }}>
+                              {key.replace(/_/g, ' ')}
+                            </TableCell>
+                            <TableCell sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
+                              {value === null || value === undefined
+                                ? '-'
+                                : typeof value === 'object'
+                                  ? JSON.stringify(value)
+                                  : typeof value === 'boolean'
+                                    ? value
+                                      ? 'Ya'
+                                      : 'Tidak'
+                                    : typeof value === 'number'
+                                      ? value.toLocaleString('id-ID', { maximumFractionDigits: 6 })
+                                      : String(value)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    Bridge tidak mengembalikan data akun.
+                  </Typography>
+                )}
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCheckOpen(false)}>Tutup</Button>
+          {checkAccount && (
+            <Button variant="contained" disabled={Boolean(checking)} onClick={() => openCheck(checkAccount, checkType)}>
+              {checking ? 'Mengecek...' : 'Cek Ulang'}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+</MainCard>
   );
 }

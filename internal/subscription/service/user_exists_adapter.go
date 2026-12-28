@@ -27,4 +27,3 @@ func (a *UserExistsAdapter) FindByID(ctx context.Context, id uuid.UUID) (bool, e
 
 	return user != nil, nil
 }
-

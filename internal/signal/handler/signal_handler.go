@@ -25,11 +25,18 @@ type SignalUseCase interface {
 
 type SignalHandler struct {
 	signalService SignalUseCase
+	allowedChatID string
 }
 
-func NewSignalHandler(signalService SignalUseCase) *SignalHandler {
+func NewSignalHandler(signalService SignalUseCase, allowedChatID ...string) *SignalHandler {
+	allowed := ""
+	if len(allowedChatID) > 0 {
+		allowed = strings.TrimSpace(allowedChatID[0])
+	}
+
 	return &SignalHandler{
 		signalService: signalService,
+		allowedChatID: allowed,
 	}
 }
 
@@ -54,7 +61,7 @@ type SignalDetailResponse struct {
 
 // Ingest godoc
 // @Summary Ingest signal entry or TP hit
-// @Description Receive signal payload. Entry payload has symbol, zone, direction, take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp and optional tp_index (duplicate hits are ignored). Opposite direction for the same symbol and chat_id closes the previous active signal. Protected by X-API-KEY header.
+// @Description Receive signal payload. Entry payload has symbol, zone, direction, take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp and optional tp_index (duplicate hits are ignored). Opposite direction for the same symbol and chat_id closes the previous active signal. Protected by X-API-KEY header. If SIGNAL_ALLOWED_CHAT_ID is configured, payloads from other chat_id values are acknowledged with 200 OK but not processed.
 // @Tags Signals
 // @Accept json
 // @Produce json
@@ -79,6 +86,11 @@ func (h *SignalHandler) Ingest(c *gin.Context) {
 	var req IngestRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
 		response.BadRequest(c, "invalid request body")
+		return
+	}
+
+	if h.allowedChatID != "" && strings.TrimSpace(req.ChatID) != h.allowedChatID {
+		response.Success(c, http.StatusOK, "Signal ignored: chat_id not allowed", nil)
 		return
 	}
 

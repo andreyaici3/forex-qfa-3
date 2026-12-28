@@ -15,6 +15,290 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/admin/bridges": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all bridges across accounts. Secrets are never included.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Bridges"
+                ],
+                "summary": "List all MetaTrader bridges (admin)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "$ref": "#/definitions/model.Bridge"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/mt5-accounts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all MetaTrader accounts across members for admin management. Passwords and bridge secrets are never included.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Accounts"
+                ],
+                "summary": "List all MetaTrader accounts (admin)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "$ref": "#/definitions/model.Account"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/mt5-accounts/{id}/license": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Set/extend account expires_at. Send exactly one of months, days, or expires_at (RFC3339). Admin only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Accounts"
+                ],
+                "summary": "Grant or extend a MetaTrader account license",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Account ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "License payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.GrantLicenseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/model.Account"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Clear account expires_at so the account becomes inactive. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Accounts"
+                ],
+                "summary": "Revoke a MetaTrader account license",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Account ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/model.Account"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/signals": {
             "get": {
                 "security": [
@@ -1115,6 +1399,122 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/me/mt5-accounts/{id}/bridge-account": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verify ownership, call bridge GET /account/info, and return masked endpoint details.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Bridges"
+                ],
+                "summary": "Check the MT5 account info through the bridge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Account ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/me/mt5-accounts/{id}/bridge-health": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verify the authenticated member owns the account, call the bridge GET /health, and return masked endpoint details.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "MetaTrader Bridges"
+                ],
+                "summary": "Check the bridge health for the member's account",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Account ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.Envelope"
                         }
@@ -2603,7 +3003,7 @@ const docTemplate = `{
         },
         "/api/v1/signals/ingest": {
             "post": {
-                "description": "Receive signal payload. Entry payload has symbol, zone, direction, take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp and optional tp_index (duplicate hits are ignored). Opposite direction for the same symbol and chat_id closes the previous active signal. Protected by X-API-KEY header.",
+                "description": "Receive signal payload. Entry payload has symbol, zone, direction, take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp and optional tp_index (duplicate hits are ignored). Opposite direction for the same symbol and chat_id closes the previous active signal. Protected by X-API-KEY header. If SIGNAL_ALLOWED_CHAT_ID is configured, payloads from other chat_id values are acknowledged with 200 OK but not processed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2943,8 +3343,23 @@ const docTemplate = `{
                 "port"
             ],
             "properties": {
+                "default_comment": {
+                    "type": "string"
+                },
+                "default_deviation_points": {
+                    "type": "integer"
+                },
+                "default_magic": {
+                    "type": "integer"
+                },
                 "host": {
                     "type": "string"
+                },
+                "mt5_port": {
+                    "type": "integer"
+                },
+                "notify_enabled": {
+                    "type": "boolean"
                 },
                 "notify_telegram_chat_id": {
                     "type": "string"
@@ -2963,6 +3378,9 @@ const docTemplate = `{
                 },
                 "port": {
                     "type": "integer"
+                },
+                "scheme": {
+                    "type": "string"
                 },
                 "terminal_path": {
                     "type": "string"
@@ -3061,6 +3479,20 @@ const docTemplate = `{
                 },
                 "user_id": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.GrantLicenseRequest": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "months": {
+                    "type": "integer"
                 }
             }
         },
@@ -3181,6 +3613,21 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "entry_mode": {
+                    "type": "string",
+                    "enum": [
+                        "market",
+                        "pending"
+                    ]
+                },
+                "entry_price_ref": {
+                    "type": "string",
+                    "enum": [
+                        "zone_low",
+                        "zone_high",
+                        "zone_mid"
+                    ]
+                },
                 "exit_mode": {
                     "type": "string",
                     "enum": [
@@ -3190,6 +3637,9 @@ const docTemplate = `{
                 },
                 "lot": {
                     "type": "number"
+                },
+                "max_slippage_points": {
+                    "type": "integer"
                 },
                 "opposite_close": {
                     "type": "boolean"
@@ -3354,8 +3804,14 @@ const docTemplate = `{
                 "expires_at": {
                     "type": "string"
                 },
+                "has_mt5_password": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
                 },
                 "login": {
                     "type": "string"
@@ -3367,6 +3823,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                },
+                "user_email": {
                     "type": "string"
                 }
             }
@@ -3391,11 +3850,35 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "default_comment": {
+                    "type": "string"
+                },
+                "default_deviation_points": {
+                    "type": "integer"
+                },
+                "default_magic": {
+                    "type": "integer"
+                },
+                "has_api_key": {
+                    "type": "boolean"
+                },
+                "has_notify_telegram_token": {
+                    "type": "boolean"
+                },
+                "has_notify_webhook_secret": {
+                    "type": "boolean"
+                },
                 "host": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
+                },
+                "mt5_port": {
+                    "type": "integer"
+                },
+                "notify_enabled": {
+                    "type": "boolean"
                 },
                 "notify_telegram_chat_id": {
                     "type": "string"
@@ -3408,6 +3891,9 @@ const docTemplate = `{
                 },
                 "port": {
                     "type": "integer"
+                },
+                "scheme": {
+                    "type": "string"
                 },
                 "terminal_path": {
                     "type": "string"
@@ -3708,6 +4194,30 @@ const docTemplate = `{
                 "CurrencyUSC"
             ]
         },
+        "model.EntryMode": {
+            "type": "string",
+            "enum": [
+                "market",
+                "pending"
+            ],
+            "x-enum-varnames": [
+                "EntryModeMarket",
+                "EntryModePending"
+            ]
+        },
+        "model.EntryPriceRef": {
+            "type": "string",
+            "enum": [
+                "zone_low",
+                "zone_high",
+                "zone_mid"
+            ],
+            "x-enum-varnames": [
+                "EntryPriceZoneLow",
+                "EntryPriceZoneHigh",
+                "EntryPriceZoneMid"
+            ]
+        },
         "model.ExitMode": {
             "type": "string",
             "enum": [
@@ -3852,6 +4362,20 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "entry_mode": {
+                    "enum": [
+                        "market",
+                        "pending"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.EntryMode"
+                        }
+                    ]
+                },
+                "entry_price_ref": {
+                    "$ref": "#/definitions/model.EntryPriceRef"
+                },
                 "exit_mode": {
                     "enum": [
                         "tp_sl",
@@ -3868,6 +4392,9 @@ const docTemplate = `{
                 },
                 "lot": {
                     "type": "number"
+                },
+                "max_slippage_points": {
+                    "type": "integer"
                 },
                 "opposite_close": {
                     "type": "boolean"

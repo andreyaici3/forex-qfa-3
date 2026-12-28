@@ -47,6 +47,11 @@ var (
 	ErrStrategyTrailBETargetRequired = errors.New("trail_be_target is required when trail_mode is bep")
 	ErrStrategyTrailBETargetInvalid  = errors.New("trail_be_target must be greater than zero")
 	ErrStrategyTrailValueInvalid     = errors.New("trailing values must be greater than or equal to zero")
+
+	ErrStrategyEntryModeInvalid         = errors.New("entry_mode must be either market or pending")
+	ErrStrategyEntryPriceRefRequired    = errors.New("entry_price_ref is required when entry_mode is pending")
+	ErrStrategyEntryPriceRefInvalid     = errors.New("entry_price_ref must be one of zone_low, zone_high, or zone_mid")
+	ErrStrategyMaxSlippagePointsInvalid = errors.New("max_slippage_points must be between 0 and 10000")
 )
 
 type StrategyService struct {
@@ -67,25 +72,28 @@ func NewStrategyService(
 // StrategyInput is the per-symbol strategy configuration. One MT5 account
 // stores one strategy row per symbol.
 type StrategyInput struct {
-	Symbol          string
-	BrokerSymbol    string
-	Enabled         bool
-	Direction       *string
-	Lot             float64
-	ExitMode        *string
-	TPMode          *string
-	TPValue         *float64
-	SLMode          *string
-	SLValue         *float64
-	TrailMode       *string
-	TrailUnit       *string
-	TrailDistance   *float64
-	TrailStep       *float64
-	TrailActivation *float64
-	TrailFloor      *float64
-	TrailBETarget   *float64
-	TrailBEOffset   *float64
-	OppositeClose   bool
+	Symbol            string
+	BrokerSymbol      string
+	Enabled           bool
+	Direction         *string
+	Lot               float64
+	EntryMode         *string
+	EntryPriceRef     *string
+	MaxSlippagePoints *int
+	ExitMode          *string
+	TPMode            *string
+	TPValue           *float64
+	SLMode            *string
+	SLValue           *float64
+	TrailMode         *string
+	TrailUnit         *string
+	TrailDistance     *float64
+	TrailStep         *float64
+	TrailActivation   *float64
+	TrailFloor        *float64
+	TrailBETarget     *float64
+	TrailBEOffset     *float64
+	OppositeClose     bool
 }
 
 type CreateStrategyInput = StrategyInput
@@ -242,19 +250,27 @@ func buildStrategy(input StrategyInput) (*model.Strategy, error) {
 		return nil, err
 	}
 
+	entryMode, entryPriceRef, maxSlippage, err := validateEntry(input)
+	if err != nil {
+		return nil, err
+	}
+
 	exitMode, err := validateExitMode(input.ExitMode)
 	if err != nil {
 		return nil, err
 	}
 
 	strategy := &model.Strategy{
-		Symbol:        symbolName,
-		BrokerSymbol:  brokerSymbol,
-		Enabled:       input.Enabled,
-		Direction:     direction,
-		Lot:           input.Lot,
-		ExitMode:      exitMode,
-		OppositeClose: input.OppositeClose,
+		Symbol:            symbolName,
+		BrokerSymbol:      brokerSymbol,
+		Enabled:           input.Enabled,
+		Direction:         direction,
+		Lot:               input.Lot,
+		EntryMode:         entryMode,
+		EntryPriceRef:     entryPriceRef,
+		MaxSlippagePoints: maxSlippage,
+		ExitMode:          exitMode,
+		OppositeClose:     input.OppositeClose,
 	}
 
 	if exitMode == model.ExitModeTrailing {
@@ -320,6 +336,49 @@ func validateDirection(direction *string) (model.Direction, error) {
 	default:
 		return "", ErrStrategyDirectionInvalid
 	}
+}
+
+func validateEntry(input StrategyInput) (model.EntryMode, *model.EntryPriceRef, *int, error) {
+	entryMode := model.EntryModeMarket
+	if input.EntryMode != nil {
+		if trimmed := strings.ToLower(strings.TrimSpace(*input.EntryMode)); trimmed != "" {
+			entryMode = model.EntryMode(trimmed)
+		}
+	}
+
+	switch entryMode {
+	case model.EntryModeMarket, model.EntryModePending:
+	default:
+		return "", nil, nil, ErrStrategyEntryModeInvalid
+	}
+
+	var maxSlippage *int
+	if input.MaxSlippagePoints != nil {
+		value := *input.MaxSlippagePoints
+		if value < 0 || value > 10000 {
+			return "", nil, nil, ErrStrategyMaxSlippagePointsInvalid
+		}
+		maxSlippage = &value
+	}
+
+	if entryMode == model.EntryModeMarket {
+		return entryMode, nil, maxSlippage, nil
+	}
+
+	if input.EntryPriceRef == nil || strings.TrimSpace(*input.EntryPriceRef) == "" {
+		return "", nil, nil, ErrStrategyEntryPriceRefRequired
+	}
+
+	ref := model.EntryPriceRef(strings.ToLower(strings.TrimSpace(*input.EntryPriceRef)))
+	switch ref {
+	case model.EntryPriceZoneLow, model.EntryPriceZoneHigh, model.EntryPriceZoneMid:
+	default:
+		return "", nil, nil, ErrStrategyEntryPriceRefInvalid
+	}
+
+	// Limit orders fill at the requested price or better; slippage deviation
+	// only applies to market orders.
+	return entryMode, &ref, nil, nil
 }
 
 func validateExitMode(exitMode *string) (model.ExitMode, error) {

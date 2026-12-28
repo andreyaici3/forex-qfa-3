@@ -34,25 +34,28 @@ func NewStrategyHandler(strategyService StrategyUseCase) *StrategyHandler {
 // StrategyRequest is the per-symbol strategy configuration. One MT5 account
 // stores one strategy per symbol.
 type StrategyRequest struct {
-	Symbol          string   `json:"symbol" binding:"required"`
-	BrokerSymbol    string   `json:"broker_symbol" binding:"required"`
-	Enabled         bool     `json:"enabled"`
-	Direction       *string  `json:"direction" enums:"long,short,both"`
-	Lot             float64  `json:"lot"`
-	ExitMode        *string  `json:"exit_mode" enums:"tp_sl,trailing"`
-	TPMode          *string  `json:"tp_mode" enums:"pips,percentage,index_tp"`
-	TPValue         *float64 `json:"tp_value"`
-	SLMode          *string  `json:"sl_mode" enums:"pips,percentage"`
-	SLValue         *float64 `json:"sl_value"`
-	TrailMode       *string  `json:"trail_mode" enums:"distance,step,bep"`
-	TrailUnit       *string  `json:"trail_unit" enums:"points,pips"`
-	TrailDistance   *float64 `json:"trail_distance"`
-	TrailStep       *float64 `json:"trail_step"`
-	TrailActivation *float64 `json:"trail_activation"`
-	TrailFloor      *float64 `json:"trail_floor"`
-	TrailBETarget   *float64 `json:"trail_be_target"`
-	TrailBEOffset   *float64 `json:"trail_be_offset"`
-	OppositeClose   bool     `json:"opposite_close"`
+	Symbol            string   `json:"symbol" binding:"required"`
+	BrokerSymbol      string   `json:"broker_symbol" binding:"required"`
+	Enabled           bool     `json:"enabled"`
+	Direction         *string  `json:"direction" enums:"long,short,both"`
+	Lot               float64  `json:"lot"`
+	EntryMode         *string  `json:"entry_mode" enums:"market,pending"`
+	EntryPriceRef     *string  `json:"entry_price_ref" enums:"zone_low,zone_high,zone_mid"`
+	MaxSlippagePoints *int     `json:"max_slippage_points"`
+	ExitMode          *string  `json:"exit_mode" enums:"tp_sl,trailing"`
+	TPMode            *string  `json:"tp_mode" enums:"pips,percentage,index_tp"`
+	TPValue           *float64 `json:"tp_value"`
+	SLMode            *string  `json:"sl_mode" enums:"pips,percentage"`
+	SLValue           *float64 `json:"sl_value"`
+	TrailMode         *string  `json:"trail_mode" enums:"distance,step,bep"`
+	TrailUnit         *string  `json:"trail_unit" enums:"points,pips"`
+	TrailDistance     *float64 `json:"trail_distance"`
+	TrailStep         *float64 `json:"trail_step"`
+	TrailActivation   *float64 `json:"trail_activation"`
+	TrailFloor        *float64 `json:"trail_floor"`
+	TrailBETarget     *float64 `json:"trail_be_target"`
+	TrailBEOffset     *float64 `json:"trail_be_offset"`
+	OppositeClose     bool     `json:"opposite_close"`
 }
 
 // Create godoc
@@ -276,25 +279,28 @@ func parseStrategyID(c *gin.Context) (uuid.UUID, bool) {
 
 func strategyInput(req StrategyRequest) service.StrategyInput {
 	return service.StrategyInput{
-		Symbol:          req.Symbol,
-		BrokerSymbol:    req.BrokerSymbol,
-		Enabled:         req.Enabled,
-		Direction:       req.Direction,
-		Lot:             req.Lot,
-		ExitMode:        req.ExitMode,
-		TPMode:          req.TPMode,
-		TPValue:         req.TPValue,
-		SLMode:          req.SLMode,
-		SLValue:         req.SLValue,
-		TrailMode:       req.TrailMode,
-		TrailUnit:       req.TrailUnit,
-		TrailDistance:   req.TrailDistance,
-		TrailStep:       req.TrailStep,
-		TrailActivation: req.TrailActivation,
-		TrailFloor:      req.TrailFloor,
-		TrailBETarget:   req.TrailBETarget,
-		TrailBEOffset:   req.TrailBEOffset,
-		OppositeClose:   req.OppositeClose,
+		Symbol:            req.Symbol,
+		BrokerSymbol:      req.BrokerSymbol,
+		Enabled:           req.Enabled,
+		Direction:         req.Direction,
+		Lot:               req.Lot,
+		EntryMode:         req.EntryMode,
+		EntryPriceRef:     req.EntryPriceRef,
+		MaxSlippagePoints: req.MaxSlippagePoints,
+		ExitMode:          req.ExitMode,
+		TPMode:            req.TPMode,
+		TPValue:           req.TPValue,
+		SLMode:            req.SLMode,
+		SLValue:           req.SLValue,
+		TrailMode:         req.TrailMode,
+		TrailUnit:         req.TrailUnit,
+		TrailDistance:     req.TrailDistance,
+		TrailStep:         req.TrailStep,
+		TrailActivation:   req.TrailActivation,
+		TrailFloor:        req.TrailFloor,
+		TrailBETarget:     req.TrailBETarget,
+		TrailBEOffset:     req.TrailBEOffset,
+		OppositeClose:     req.OppositeClose,
 	}
 }
 
@@ -326,7 +332,11 @@ func (h *StrategyHandler) handleStrategyError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrStrategyTrailStepInvalid),
 		errors.Is(err, service.ErrStrategyTrailBETargetRequired),
 		errors.Is(err, service.ErrStrategyTrailBETargetInvalid),
-		errors.Is(err, service.ErrStrategyTrailValueInvalid):
+		errors.Is(err, service.ErrStrategyTrailValueInvalid),
+		errors.Is(err, service.ErrStrategyEntryModeInvalid),
+		errors.Is(err, service.ErrStrategyEntryPriceRefRequired),
+		errors.Is(err, service.ErrStrategyEntryPriceRefInvalid),
+		errors.Is(err, service.ErrStrategyMaxSlippagePointsInvalid):
 
 		response.BadRequest(c, err.Error())
 

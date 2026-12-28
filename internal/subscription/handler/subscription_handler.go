@@ -40,10 +40,10 @@ func NewSubscriptionHandler(service SubscriptionUseCase) *SubscriptionHandler {
 
 // CreateCodeRequest is the admin payload for creating an access code.
 type CreateCodeRequest struct {
-	ChannelID string     `json:"channel_id" binding:"required"`
-	UserID    string     `json:"user_id"`
-	MaxUses   *int       `json:"max_uses"`
-	ExpiresAt *string    `json:"expires_at"`
+	ChannelID string  `json:"channel_id" binding:"required"`
+	UserID    string  `json:"user_id"`
+	MaxUses   *int    `json:"max_uses"`
+	ExpiresAt *string `json:"expires_at"`
 }
 
 // RedeemRequest is the member payload for redeeming a code.

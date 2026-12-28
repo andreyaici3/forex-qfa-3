@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
@@ -30,7 +31,8 @@ var (
 	ErrAccountTypeInvalid = errors.New("account type must be either demo or live")
 	ErrCurrencyInvalid    = errors.New("currency must be one of USD, IDR, or USC")
 
-	ErrEncryption = errors.New("cannot encrypt credential")
+	ErrEncryption     = errors.New("cannot encrypt credential")
+	ErrLicenseInvalid = errors.New("invalid license expiry")
 )
 
 const uniqueViolationCode = "23505"
@@ -145,6 +147,8 @@ func (s *AccountService) Create(
 		return nil, fmt.Errorf("create metatrader account: %w", err)
 	}
 
+	enrichAccount(account)
+
 	return account, nil
 }
 
@@ -157,7 +161,48 @@ func (s *AccountService) List(
 		return nil, fmt.Errorf("list metatrader accounts: %w", err)
 	}
 
+	for _, account := range accounts {
+		enrichAccount(account)
+	}
+
 	return accounts, nil
+}
+
+func (s *AccountService) ListAdmin(
+	ctx context.Context,
+) ([]*model.Account, error) {
+	accounts, err := s.accountRepository.FindAll(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list all metatrader accounts: %w", err)
+	}
+
+	for _, account := range accounts {
+		enrichAccount(account)
+	}
+
+	return accounts, nil
+}
+
+// OrchestratorAccount returns the account credentials an admin-driven
+// orchestrator install needs. Password is decrypted only in memory.
+func (s *AccountService) OrchestratorAccount(
+	ctx context.Context,
+	id uuid.UUID,
+) (*model.Account, string, error) {
+	account, err := s.accountRepository.FindByIDAnyOwner(ctx, id)
+	if err != nil {
+		return nil, "", fmt.Errorf("find account: %w", err)
+	}
+	if account == nil {
+		return nil, "", ErrAccountNotFound
+	}
+
+	password, err := s.cipher.Decrypt(account.PasswordEncrypted)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %v", ErrEncryption, err)
+	}
+
+	return account, password, nil
 }
 
 func (s *AccountService) Get(
@@ -173,6 +218,8 @@ func (s *AccountService) Get(
 	if account == nil {
 		return nil, ErrAccountNotFound
 	}
+
+	enrichAccount(account)
 
 	return account, nil
 }
@@ -251,6 +298,8 @@ func (s *AccountService) Update(
 		return nil, fmt.Errorf("update metatrader account: %w", err)
 	}
 
+	enrichAccount(account)
+
 	return account, nil
 }
 
@@ -269,6 +318,92 @@ func (s *AccountService) Delete(
 	}
 
 	return nil
+}
+
+func (s *AccountService) ExtendLicense(ctx context.Context, id uuid.UUID, months int) (*model.Account, error) {
+	if months < 1 || months > 120 {
+		return nil, fmt.Errorf("%w: months must be between 1 and 120", ErrLicenseInvalid)
+	}
+	account, err := s.loadAccountAnyOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	base := time.Now().UTC()
+	if account.ExpiresAt != nil && account.ExpiresAt.After(base) {
+		base = account.ExpiresAt.UTC()
+	}
+	expires := base.AddDate(0, months, 0)
+	account.ExpiresAt = &expires
+	return s.saveLicense(ctx, account)
+}
+
+func (s *AccountService) ExtendLicenseDays(ctx context.Context, id uuid.UUID, days int) (*model.Account, error) {
+	if days < 1 || days > 3650 {
+		return nil, fmt.Errorf("%w: days must be between 1 and 3650", ErrLicenseInvalid)
+	}
+	account, err := s.loadAccountAnyOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	base := time.Now().UTC()
+	if account.ExpiresAt != nil && account.ExpiresAt.After(base) {
+		base = account.ExpiresAt.UTC()
+	}
+	expires := base.AddDate(0, 0, days)
+	account.ExpiresAt = &expires
+	return s.saveLicense(ctx, account)
+}
+
+func (s *AccountService) SetLicenseExpiry(ctx context.Context, id uuid.UUID, expires time.Time) (*model.Account, error) {
+	if !expires.After(time.Now()) {
+		return nil, fmt.Errorf("%w: expires_at must be in the future", ErrLicenseInvalid)
+	}
+	account, err := s.loadAccountAnyOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	utc := expires.UTC()
+	account.ExpiresAt = &utc
+	return s.saveLicense(ctx, account)
+}
+
+func (s *AccountService) RevokeLicense(ctx context.Context, id uuid.UUID) (*model.Account, error) {
+	account, err := s.loadAccountAnyOwner(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	account.ExpiresAt = nil
+	return s.saveLicense(ctx, account)
+}
+
+func (s *AccountService) loadAccountAnyOwner(ctx context.Context, id uuid.UUID) (*model.Account, error) {
+	account, err := s.accountRepository.FindByIDAnyOwner(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("find account: %w", err)
+	}
+	if account == nil {
+		return nil, ErrAccountNotFound
+	}
+	return account, nil
+}
+
+func (s *AccountService) saveLicense(ctx context.Context, account *model.Account) (*model.Account, error) {
+	if err := s.accountRepository.Update(ctx, account); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrAccountNotFound
+		}
+		return nil, fmt.Errorf("save license expiry: %w", err)
+	}
+	enrichAccount(account)
+	return account, nil
+}
+
+func enrichAccount(account *model.Account) {
+	if account == nil {
+		return
+	}
+	account.IsActive = account.ExpiresAt != nil && account.ExpiresAt.After(time.Now().UTC())
+	account.HasMT5Password = account.PasswordEncrypted != ""
 }
 
 func isValidAccountType(accountType model.AccountType) bool {

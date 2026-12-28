@@ -23,6 +23,7 @@ import (
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	mt5Repository "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/repository"
 	mt5Service "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
+	orchestrator "github.com/andreyaici3/forex-qfa-3/internal/orchestrator"
 	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
 	signalRepository "github.com/andreyaici3/forex-qfa-3/internal/signal/repository"
 	signalService "github.com/andreyaici3/forex-qfa-3/internal/signal/service"
@@ -97,14 +98,14 @@ func Initialize() (*Container, error) {
 	}
 
 	accountRepository := mt5Repository.NewPostgresAccountRepository(db)
+	bridgeRepository := mt5Repository.NewPostgresBridgeRepository(db)
 	accountSvc := mt5Service.NewAccountService(accountRepository, mt5CipherSvc)
-	accountHdl := mt5Handler.NewAccountHandler(accountSvc)
+	accountHdl := mt5Handler.NewAccountHandler(accountSvc, bridgeRepository)
 
 	strategyRepository := mt5Repository.NewPostgresStrategyRepository(db)
 	strategySvc := mt5Service.NewStrategyService(strategyRepository, accountRepository)
 	strategyHdl := mt5Handler.NewStrategyHandler(strategySvc)
 
-	bridgeRepository := mt5Repository.NewPostgresBridgeRepository(db)
 	bridgeSvc := mt5Service.NewBridgeService(bridgeRepository, accountRepository, mt5CipherSvc)
 	bridgeHdl := mt5Handler.NewBridgeHandler(bridgeSvc)
 
@@ -125,7 +126,14 @@ func Initialize() (*Container, error) {
 
 	signalRepo := signalRepository.NewPostgresSignalRepository(db)
 	signalSvc := signalService.NewSignalService(signalRepo)
-	signalHdl := signalHandler.NewSignalHandler(signalSvc)
+	signalHdl := signalHandler.NewSignalHandler(signalSvc, cfg.SignalAllowedChatID)
+
+	orchClient := orchestrator.NewClient(
+		cfg.MT5OrchestratorURL,
+		cfg.MT5OrchestratorAPIKey,
+		cfg.MT5OrchestratorTimeout,
+	)
+	orchHdl := orchestrator.NewHandler(orchClient, db, accountSvc, bridgeSvc, logger)
 
 	// ALLOWED_ORIGINS is a comma-separated list; empty disables CORS and the
 	// middleware logs a warning so misconfiguration is visible.
@@ -140,6 +148,7 @@ func Initialize() (*Container, error) {
 		channelHdl,
 		subscriptionHdl,
 		signalHdl,
+		orchHdl,
 		cfg.SignalAPIKey,
 		logger,
 		cors,

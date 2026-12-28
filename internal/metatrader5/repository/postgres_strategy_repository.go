@@ -19,6 +19,9 @@ const strategyColumns = `
 	s.enabled,
 	s.direction,
 	s.lot,
+	s.entry_mode,
+	s.entry_price_ref,
+	s.max_slippage_points,
 	s.exit_mode,
 	s.tp_mode,
 	s.tp_value,
@@ -60,6 +63,9 @@ func (r *postgresStrategyRepository) Create(
 			enabled,
 			direction,
 			lot,
+			entry_mode,
+			entry_price_ref,
+			max_slippage_points,
 			exit_mode,
 			tp_mode,
 			tp_value,
@@ -75,9 +81,9 @@ func (r *postgresStrategyRepository) Create(
 			trail_be_offset,
 			opposite_close
 		)
-		SELECT a.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+		SELECT a.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
 		FROM metatrader_accounts a
-		WHERE a.id = $1 AND a.user_id = $21
+		WHERE a.id = $1 AND a.user_id = $24
 		RETURNING id, created_at, updated_at
 	`
 
@@ -90,6 +96,9 @@ func (r *postgresStrategyRepository) Create(
 		strategy.Enabled,
 		string(strategy.Direction),
 		strategy.Lot,
+		string(strategy.EntryMode),
+		entryPriceRefArg(strategy.EntryPriceRef),
+		intValue(strategy.MaxSlippagePoints),
 		string(strategy.ExitMode),
 		tpModeArg(strategy.TPMode),
 		floatValue(strategy.TPValue),
@@ -193,23 +202,26 @@ func (r *postgresStrategyRepository) Update(
 			enabled = $3,
 			direction = $4,
 			lot = $5,
-			exit_mode = $6,
-			tp_mode = $7,
-			tp_value = $8,
-			sl_mode = $9,
-			sl_value = $10,
-			trail_mode = $11,
-			trail_unit = $12,
-			trail_distance = $13,
-			trail_step = $14,
-			trail_activation = $15,
-			trail_floor = $16,
-			trail_be_target = $17,
-			trail_be_offset = $18,
-			opposite_close = $19,
+			entry_mode = $6,
+			entry_price_ref = $7,
+			max_slippage_points = $8,
+			exit_mode = $9,
+			tp_mode = $10,
+			tp_value = $11,
+			sl_mode = $12,
+			sl_value = $13,
+			trail_mode = $14,
+			trail_unit = $15,
+			trail_distance = $16,
+			trail_step = $17,
+			trail_activation = $18,
+			trail_floor = $19,
+			trail_be_target = $20,
+			trail_be_offset = $21,
+			opposite_close = $22,
 			updated_at = NOW()
 		FROM metatrader_accounts a
-		WHERE s.id = $20 AND s.account_id = a.id AND a.user_id = $21
+		WHERE s.id = $23 AND s.account_id = a.id AND a.user_id = $24
 		RETURNING s.updated_at
 	`
 
@@ -221,6 +233,9 @@ func (r *postgresStrategyRepository) Update(
 		strategy.Enabled,
 		string(strategy.Direction),
 		strategy.Lot,
+		string(strategy.EntryMode),
+		entryPriceRefArg(strategy.EntryPriceRef),
+		intValue(strategy.MaxSlippagePoints),
 		string(strategy.ExitMode),
 		tpModeArg(strategy.TPMode),
 		floatValue(strategy.TPValue),
@@ -268,6 +283,8 @@ func (r *postgresStrategyRepository) Delete(
 func scanStrategy(row rowScanner) (*model.Strategy, error) {
 	var strategy model.Strategy
 	var direction string
+	var entryMode string
+	var entryPriceRef *string
 	var exitMode string
 	var tpMode *string
 	var slMode *string
@@ -282,6 +299,9 @@ func scanStrategy(row rowScanner) (*model.Strategy, error) {
 		&strategy.Enabled,
 		&direction,
 		&strategy.Lot,
+		&entryMode,
+		&entryPriceRef,
+		&strategy.MaxSlippagePoints,
 		&exitMode,
 		&tpMode,
 		&strategy.TPValue,
@@ -304,6 +324,14 @@ func scanStrategy(row rowScanner) (*model.Strategy, error) {
 	}
 
 	strategy.Direction = model.Direction(direction)
+	strategy.EntryMode = model.EntryMode(entryMode)
+	if strategy.EntryMode == "" {
+		strategy.EntryMode = model.EntryModeMarket
+	}
+	if entryPriceRef != nil {
+		ref := model.EntryPriceRef(*entryPriceRef)
+		strategy.EntryPriceRef = &ref
+	}
 	strategy.ExitMode = model.ExitMode(exitMode)
 
 	if tpMode != nil {
@@ -359,6 +387,20 @@ func trailUnitArg(unit *model.TrailUnit) any {
 	}
 
 	return string(*unit)
+}
+
+func entryPriceRefArg(ref *model.EntryPriceRef) any {
+	if ref == nil {
+		return nil
+	}
+	return string(*ref)
+}
+
+func intValue(value *int) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func floatValue(value *float64) any {

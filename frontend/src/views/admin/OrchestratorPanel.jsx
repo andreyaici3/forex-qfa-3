@@ -379,6 +379,37 @@ export default function OrchestratorPanel({ accounts = [] }) {
     }
   };
 
+  const deleteVpsBridge = async (vps) => {
+    const installDir = window.prompt(
+      `Hapus bridge di VPS ${vps.id}.\nKosongkan Install Dir untuk menghapus bridge sukses terakhir.\n\nInstall Dir (opsional):`,
+      ''
+    );
+    if (installDir === null) return;
+    const ok = window.confirm(
+      `Hapus folder bridge di VPS ${vps.id}${installDir.trim() ? ` (${installDir.trim()})` : ''}? Folder MT5 tidak dihapus. Pastikan proses bridge sudah dihentikan di VPS.`
+    );
+    if (!ok) return;
+    setBusy(`delbridge:${vps.id}`);
+    setError('');
+    setSuccess('');
+    try {
+      const data = await orchestratorApi.deleteVpsBridge(vps.id, installDir.trim() || undefined);
+      const res = data?.result || {};
+      setSuccess(res.message || `Permintaan hapus bridge ${vps.id} masuk antrean; menunggu agent VPS.`);
+      const jid = res.job_id || '';
+      if (jid) {
+        setJobId(jid);
+        rememberJob(jid);
+        await loadJob(jid);
+      }
+      await loadInstalls();
+    } catch (err) {
+      setError(err.message || 'Gagal hapus bridge di VPS');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const loadJob = useCallback(
     async (targetId) => {
       const id = String(targetId || '').trim();
@@ -652,6 +683,14 @@ export default function OrchestratorPanel({ accounts = [] }) {
                               >
                                 Rotate Token
                               </Button>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => deleteVpsBridge(v)}
+                                disabled={busy === `delbridge:${v.id}`}
+                              >
+                                {busy === `delbridge:${v.id}` ? 'Menghapus...' : 'Hapus Bridge'}
+                              </Button>
                             </Stack>
                           </TableCell>
                         </TableRow>
@@ -858,15 +897,15 @@ export default function OrchestratorPanel({ accounts = [] }) {
                     >
                       {accounts.map((a) => (
                         <MenuItem key={a.id} value={a.id}>
-                          {a.label || a.id} · {a.login || '-'} {a.user_email ? `· ${a.user_email}` : ''}
+                          {a.name || a.label || a.id} · {a.login || '-'} {a.server ? `· ${a.server}` : ''}
                         </MenuItem>
                       ))}
                     </Select>
                   </FormControl>
                   <TextField
                     size="small"
-                    label="Install Dir (opsional)"
-                    placeholder="C:\mt5bridge"
+                    label="Bridge Install Dir (opsional)"
+                    placeholder={String.raw`C:\mt5\acc-xxxx\bridge`}
                     value={uploadForm.install_dir}
                     onChange={(e) => setUploadForm({ ...uploadForm, install_dir: e.target.value })}
                     sx={{ minWidth: 210 }}

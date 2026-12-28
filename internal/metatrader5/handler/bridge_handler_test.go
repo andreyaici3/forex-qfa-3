@@ -79,6 +79,10 @@ func (f *fakeBridgeUseCase) Delete(ctx context.Context, accountID uuid.UUID) err
 	return f.err
 }
 
+func (f *fakeBridgeUseCase) ListAll(ctx context.Context) ([]*mt5Model.Bridge, error) {
+	return []*mt5Model.Bridge{f.bridge}, f.err
+}
+
 func (f *fakeBridgeUseCase) RotateAPIKey(
 	ctx context.Context,
 	accountID uuid.UUID,
@@ -86,6 +90,24 @@ func (f *fakeBridgeUseCase) RotateAPIKey(
 	f.lastID = accountID
 
 	return f.secrets, f.err
+}
+
+func (f *fakeBridgeUseCase) MemberCheckHealth(
+	ctx context.Context,
+	userID uuid.UUID,
+	accountID uuid.UUID,
+) (*mt5Model.Bridge, *mt5Model.BridgeHealth, error) {
+	f.lastID = accountID
+	return f.bridge, f.health, f.err
+}
+
+func (f *fakeBridgeUseCase) MemberCheckAccount(
+	ctx context.Context,
+	userID uuid.UUID,
+	accountID uuid.UUID,
+) (*mt5Model.Bridge, *mt5Model.BridgeAccountInfo, error) {
+	f.lastID = accountID
+	return f.bridge, f.balance, f.err
 }
 
 func (f *fakeBridgeUseCase) RenderEnv(ctx context.Context, accountID uuid.UUID) (string, error) {

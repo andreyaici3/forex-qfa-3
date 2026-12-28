@@ -71,6 +71,14 @@ func (r *mockBridgeRepository) FindByHostPort(
 	return nil, nil
 }
 
+func (r *mockBridgeRepository) ListAll(ctx context.Context) ([]*model.Bridge, error) {
+	result := make([]*model.Bridge, 0, len(r.bridges))
+	for _, bridge := range r.bridges {
+		result = append(result, bridge)
+	}
+	return result, nil
+}
+
 func (r *mockBridgeRepository) Update(ctx context.Context, bridge *model.Bridge) error {
 	if r.updateErr != nil {
 		return r.updateErr

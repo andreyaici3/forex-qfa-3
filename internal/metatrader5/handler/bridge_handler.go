@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
+
+	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
+	"github.com/andreyaici3/forex-qfa-3/internal/masking"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
@@ -23,6 +27,9 @@ type BridgeUseCase interface {
 	RenderEnv(ctx context.Context, accountID uuid.UUID) (string, error)
 	CheckStatus(ctx context.Context, accountID uuid.UUID) (*model.BridgeHealth, error)
 	CheckBalance(ctx context.Context, accountID uuid.UUID) (*model.BridgeAccountInfo, error)
+	ListAll(ctx context.Context) ([]*model.Bridge, error)
+	MemberCheckHealth(ctx context.Context, userID uuid.UUID, accountID uuid.UUID) (*model.Bridge, *model.BridgeHealth, error)
+	MemberCheckAccount(ctx context.Context, userID uuid.UUID, accountID uuid.UUID) (*model.Bridge, *model.BridgeAccountInfo, error)
 }
 
 type BridgeHandler struct {
@@ -36,14 +43,20 @@ func NewBridgeHandler(bridgeService BridgeUseCase) *BridgeHandler {
 }
 
 type BridgeRequest struct {
-	Host                 string  `json:"host" binding:"required"`
-	Path                 *string `json:"path"`
-	Port                 int     `json:"port" binding:"required"`
-	TerminalPath         *string `json:"terminal_path"`
-	NotifyTelegramToken  *string `json:"notify_telegram_token"`
-	NotifyTelegramChatID *string `json:"notify_telegram_chat_id"`
-	NotifyWebhookURL     *string `json:"notify_webhook_url"`
-	NotifyWebhookSecret  *string `json:"notify_webhook_secret"`
+	Scheme                 string  `json:"scheme"`
+	Host                   string  `json:"host" binding:"required"`
+	Path                   *string `json:"path"`
+	Port                   int     `json:"port" binding:"required"`
+	TerminalPath           *string `json:"terminal_path"`
+	MT5Port                *int    `json:"mt5_port"`
+	DefaultMagic           *int64  `json:"default_magic"`
+	DefaultDeviationPoints *int    `json:"default_deviation_points"`
+	DefaultComment         *string `json:"default_comment"`
+	NotifyEnabled          *bool   `json:"notify_enabled"`
+	NotifyTelegramToken    *string `json:"notify_telegram_token"`
+	NotifyTelegramChatID   *string `json:"notify_telegram_chat_id"`
+	NotifyWebhookURL       *string `json:"notify_webhook_url"`
+	NotifyWebhookSecret    *string `json:"notify_webhook_secret"`
 }
 
 type BridgeSecretsResponse struct {
@@ -52,15 +65,44 @@ type BridgeSecretsResponse struct {
 
 func (req BridgeRequest) toInput() service.BridgeInput {
 	return service.BridgeInput{
-		Host:                 req.Host,
-		Path:                 req.Path,
-		Port:                 req.Port,
-		TerminalPath:         req.TerminalPath,
-		NotifyTelegramToken:  req.NotifyTelegramToken,
-		NotifyTelegramChatID: req.NotifyTelegramChatID,
-		NotifyWebhookURL:     req.NotifyWebhookURL,
-		NotifyWebhookSecret:  req.NotifyWebhookSecret,
+		Scheme:                 req.Scheme,
+		Host:                   req.Host,
+		Path:                   req.Path,
+		Port:                   req.Port,
+		TerminalPath:           req.TerminalPath,
+		MT5Port:                req.MT5Port,
+		DefaultMagic:           req.DefaultMagic,
+		DefaultDeviationPoints: req.DefaultDeviationPoints,
+		DefaultComment:         req.DefaultComment,
+		NotifyEnabled:          req.NotifyEnabled,
+		NotifyTelegramToken:    req.NotifyTelegramToken,
+		NotifyTelegramChatID:   req.NotifyTelegramChatID,
+		NotifyWebhookURL:       req.NotifyWebhookURL,
+		NotifyWebhookSecret:    req.NotifyWebhookSecret,
 	}
+}
+
+// ListAll godoc
+// @Summary List all MetaTrader bridges (admin)
+// @Description List all bridges across accounts. Secrets are never included.
+// @Tags MetaTrader Bridges
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope{data=map[string][]model.Bridge}
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/admin/bridges [get]
+func (h *BridgeHandler) ListAll(c *gin.Context) {
+	bridges, err := h.bridgeService.ListAll(c.Request.Context())
+	if err != nil {
+		h.handleBridgeError(c, err)
+		return
+	}
+
+	response.Success(c, http.StatusOK, "MetaTrader bridges retrieved successfully", gin.H{
+		"bridges": bridges,
+	})
 }
 
 // Create godoc
@@ -369,13 +411,124 @@ func (h *BridgeHandler) CheckBalance(c *gin.Context) {
 	response.Success(c, http.StatusOK, "MetaTrader account info retrieved successfully", info)
 }
 
+// MemberHealth godoc
+// @Summary Check the bridge health for the member's account
+// @Description Verify the authenticated member owns the account, call the bridge GET /health, and return masked endpoint details.
+// @Tags MetaTrader Bridges
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Account ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/me/mt5-accounts/{id}/bridge-health [get]
+func (h *BridgeHandler) MemberHealth(c *gin.Context) {
+	userID, accountID, ok := memberBridgeTarget(c)
+	if !ok {
+		return
+	}
+	start := time.Now()
+	bridge, health, err := h.bridgeService.MemberCheckHealth(c.Request.Context(), userID, accountID)
+	if err != nil && bridge == nil {
+		h.handleMemberBridgeError(c, err)
+		return
+	}
+	latency := time.Since(start).Milliseconds()
+	data := gin.H{
+		"healthy":    err == nil,
+		"latency_ms": latency,
+		"checked_at": time.Now().UTC().Format(time.RFC3339),
+		"host":       masking.Host(bridge.Host),
+		"port":       masking.Port(bridge.Port),
+	}
+	if err != nil {
+		data["message"] = masking.Text(err.Error())
+	} else if health != nil {
+		data["status"] = health.Status
+		data["mt5_connected"] = health.MT5Connected
+		data["account_available"] = health.AccountAvailable
+		data["account"] = health.Account
+	}
+	response.Success(c, http.StatusOK, "Bridge health checked successfully", data)
+}
+
+// MemberAccount godoc
+// @Summary Check the MT5 account info through the bridge
+// @Description Verify ownership, call bridge GET /account/info, and return masked endpoint details.
+// @Tags MetaTrader Bridges
+// @Produce json
+// @Security BearerAuth
+// @Param id path string true "Account ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Router /api/v1/me/mt5-accounts/{id}/bridge-account [get]
+func (h *BridgeHandler) MemberAccount(c *gin.Context) {
+	userID, accountID, ok := memberBridgeTarget(c)
+	if !ok {
+		return
+	}
+	bridge, info, err := h.bridgeService.MemberCheckAccount(c.Request.Context(), userID, accountID)
+	if err != nil {
+		if bridge == nil {
+			h.handleMemberBridgeError(c, err)
+			return
+		}
+		response.Error(c, http.StatusBadGateway, "gagal check akun MT5: "+masking.Text(err.Error()))
+		return
+	}
+	response.Success(c, http.StatusOK, "Bridge account checked successfully", gin.H{
+		"account":    info,
+		"checked_at": time.Now().UTC().Format(time.RFC3339),
+		"host":       masking.Host(bridge.Host),
+		"port":       masking.Port(bridge.Port),
+	})
+}
+
+func memberBridgeTarget(c *gin.Context) (uuid.UUID, uuid.UUID, bool) {
+	identity, exists := authMiddleware.GetUserIdentity(c)
+	if !exists {
+		response.Unauthorized(c, "unauthorized")
+		return uuid.Nil, uuid.Nil, false
+	}
+	accountID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		response.BadRequest(c, "invalid account id")
+		return uuid.Nil, uuid.Nil, false
+	}
+	return identity.UserID, accountID, true
+}
+
+func (h *BridgeHandler) handleMemberBridgeError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrAccountNotFound):
+		response.NotFound(c, "akun MT5 tidak ditemukan")
+	case errors.Is(err, service.ErrBridgeNotFound):
+		response.BadRequest(c, "bridge belum diatur admin untuk akun ini")
+	case errors.Is(err, service.ErrEncryption):
+		response.InternalServerError(c, "gagal mendekripsi API key bridge")
+	default:
+		logging.FromContext(c.Request.Context()).Error("failed to check member bridge", "error", err)
+		response.InternalServerError(c, "gagal memeriksa bridge")
+	}
+}
+
 func (h *BridgeHandler) handleBridgeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrHostRequired),
 		errors.Is(err, service.ErrHostTooLong),
 		errors.Is(err, service.ErrHostInvalid),
 		errors.Is(err, service.ErrPortInvalid),
-		errors.Is(err, service.ErrPathTooLong):
+		errors.Is(err, service.ErrPathTooLong),
+		errors.Is(err, service.ErrSchemeInvalid),
+		errors.Is(err, service.ErrMT5PortInvalid),
+		errors.Is(err, service.ErrMagicInvalid),
+		errors.Is(err, service.ErrDeviationInvalid),
+		errors.Is(err, service.ErrCommentTooLong):
 
 		response.BadRequest(c, err.Error())
 

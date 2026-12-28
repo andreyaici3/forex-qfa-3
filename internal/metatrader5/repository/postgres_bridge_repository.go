@@ -15,11 +15,17 @@ import (
 const bridgeColumns = `
 	id,
 	account_id,
+	scheme,
 	host,
 	path,
 	port,
 	api_key_encrypted,
 	terminal_path,
+	mt5_port,
+	default_magic,
+	default_deviation_points,
+	default_comment,
+	notify_enabled,
 	notify_telegram_token_encrypted,
 	notify_telegram_chat_id,
 	notify_webhook_url,
@@ -46,16 +52,22 @@ func (r *postgresBridgeRepository) Create(ctx context.Context, bridge *model.Bri
 	query := `
 		INSERT INTO metatrader_bridges (
 			account_id,
+			scheme,
 			host,
 			path,
 			port,
 			api_key_encrypted,
 			terminal_path,
+			mt5_port,
+			default_magic,
+			default_deviation_points,
+			default_comment,
+			notify_enabled,
 			notify_telegram_token_encrypted,
 			notify_telegram_chat_id,
 			notify_webhook_url,
 			notify_webhook_secret_encrypted
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -63,11 +75,17 @@ func (r *postgresBridgeRepository) Create(ctx context.Context, bridge *model.Bri
 		ctx,
 		query,
 		bridge.AccountID,
+		bridge.Scheme,
 		bridge.Host,
 		bridge.Path,
 		bridge.Port,
 		bridge.APIKeyEncrypted,
 		bridge.TerminalPath,
+		bridge.MT5Port,
+		bridge.DefaultMagic,
+		bridge.DefaultDeviationPoints,
+		bridge.DefaultComment,
+		bridge.NotifyEnabled,
 		bridge.NotifyTelegramTokenEncrypted,
 		bridge.NotifyTelegramChatID,
 		bridge.NotifyWebhookURL,
@@ -141,32 +159,77 @@ func (r *postgresBridgeRepository) FindByHostPort(
 	return bridge, nil
 }
 
+func (r *postgresBridgeRepository) ListAll(
+	ctx context.Context,
+) ([]*model.Bridge, error) {
+	query := `
+		SELECT ` + bridgeColumns + `
+		FROM metatrader_bridges
+		ORDER BY created_at DESC, id ASC
+	`
+
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list bridges: %w", err)
+	}
+	defer rows.Close()
+
+	bridges := make([]*model.Bridge, 0)
+
+	for rows.Next() {
+		bridge, err := scanBridge(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan bridge: %w", err)
+		}
+
+		bridges = append(bridges, bridge)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate bridges: %w", err)
+	}
+
+	return bridges, nil
+}
+
 func (r *postgresBridgeRepository) Update(ctx context.Context, bridge *model.Bridge) error {
 	query := `
 		UPDATE metatrader_bridges
 		SET
-			host = $1,
-			path = $2,
-			port = $3,
-			api_key_encrypted = $4,
-			terminal_path = $5,
-			notify_telegram_token_encrypted = $6,
-			notify_telegram_chat_id = $7,
-			notify_webhook_url = $8,
-			notify_webhook_secret_encrypted = $9,
+			scheme = $1,
+			host = $2,
+			path = $3,
+			port = $4,
+			api_key_encrypted = $5,
+			terminal_path = $6,
+			mt5_port = $7,
+			default_magic = $8,
+			default_deviation_points = $9,
+			default_comment = $10,
+			notify_enabled = $11,
+			notify_telegram_token_encrypted = $12,
+			notify_telegram_chat_id = $13,
+			notify_webhook_url = $14,
+			notify_webhook_secret_encrypted = $15,
 			updated_at = NOW()
-		WHERE account_id = $10
+		WHERE account_id = $16
 		RETURNING updated_at
 	`
 
 	err := r.db.QueryRow(
 		ctx,
 		query,
+		bridge.Scheme,
 		bridge.Host,
 		bridge.Path,
 		bridge.Port,
 		bridge.APIKeyEncrypted,
 		bridge.TerminalPath,
+		bridge.MT5Port,
+		bridge.DefaultMagic,
+		bridge.DefaultDeviationPoints,
+		bridge.DefaultComment,
+		bridge.NotifyEnabled,
 		bridge.NotifyTelegramTokenEncrypted,
 		bridge.NotifyTelegramChatID,
 		bridge.NotifyWebhookURL,
@@ -208,11 +271,17 @@ func scanBridge(row rowScanner) (*model.Bridge, error) {
 	err := row.Scan(
 		&bridge.ID,
 		&bridge.AccountID,
+		&bridge.Scheme,
 		&bridge.Host,
 		&bridge.Path,
 		&bridge.Port,
 		&bridge.APIKeyEncrypted,
 		&bridge.TerminalPath,
+		&bridge.MT5Port,
+		&bridge.DefaultMagic,
+		&bridge.DefaultDeviationPoints,
+		&bridge.DefaultComment,
+		&bridge.NotifyEnabled,
 		&bridge.NotifyTelegramTokenEncrypted,
 		&bridge.NotifyTelegramChatID,
 		&bridge.NotifyWebhookURL,
@@ -223,6 +292,10 @@ func scanBridge(row rowScanner) (*model.Bridge, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	bridge.HasAPIKey = bridge.APIKeyEncrypted != ""
+	bridge.HasNotifyTelegramToken = bridge.NotifyTelegramTokenEncrypted != nil && *bridge.NotifyTelegramTokenEncrypted != ""
+	bridge.HasNotifyWebhookSecret = bridge.NotifyWebhookSecretEncrypted != nil && *bridge.NotifyWebhookSecretEncrypted != ""
 
 	return &bridge, nil
 }

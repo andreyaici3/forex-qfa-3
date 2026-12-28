@@ -32,6 +32,9 @@ type Account struct {
 	AccountType       AccountType `json:"account_type"`
 	Currency          Currency    `json:"currency" enums:"USD,IDR,USC"`
 	ExpiresAt         *time.Time  `json:"expires_at"`
+	IsActive          bool        `json:"is_active"`
+	HasMT5Password    bool        `json:"has_mt5_password"`
+	UserEmail         string      `json:"user_email,omitempty"`
 	CreatedAt         time.Time   `json:"created_at"`
 	UpdatedAt         time.Time   `json:"updated_at"`
 }

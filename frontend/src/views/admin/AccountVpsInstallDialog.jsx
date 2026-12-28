@@ -113,12 +113,14 @@ export default function AccountVpsInstallDialog({ account, open, onClose, onInst
   const portNumber = Number(port);
   const portValid = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
   const portConflict = portValid && usedPorts.some((u) => Number(u.port) === portNumber);
-  const hasPassword = Boolean(account?.has_mt5_password);
+  const hasPassword = Boolean(account?.has_mt5_password ?? account?.login);
   const selectedVps = vpsList.find((v) => v.id === vpsId);
   const selectedVpsIp = selectedVps?.ip_address || selectedVps?.last_ip || '';
   const configured = Boolean(status?.configured);
   const loginValue = String(account?.login || '').trim();
   const serverValue = String(account?.server || '').trim();
+  const defaultTargetDir = `C:\\mt5\\acc-${shortAccountId(account?.id)}`;
+  const defaultTerminalPath = `${defaultTargetDir}\\mt5\\terminal64.exe`;
   const canSubmit =
     configured &&
     hasPassword &&
@@ -162,7 +164,7 @@ export default function AccountVpsInstallDialog({ account, open, onClose, onInst
   return (
     <Dialog open={open} onClose={busy === 'install' ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
-        Pasang MT5 + Bridge — {account?.label || account?.login || 'Akun MT5'}
+        Pasang MT5 + Bridge — {account?.name || account?.label || account?.login || 'Akun MT5'}
       </DialogTitle>
       <DialogContent dividers>
         {loading ? (
@@ -192,7 +194,7 @@ export default function AccountVpsInstallDialog({ account, open, onClose, onInst
                   <strong>{hasPassword ? 'otomatis dari password MT5 tersimpan (tidak ditampilkan)' : 'belum tersimpan'}</strong>
                 </li>
                 <li>
-                  Terminal path: <strong>{account?.mt5_terminal_path || 'default orchestrator'}</strong>
+                  Terminal path: <strong>{account?.mt5_terminal_path || defaultTerminalPath}</strong>
                 </li>
               </Box>
             </Alert>
@@ -288,7 +290,8 @@ export default function AccountVpsInstallDialog({ account, open, onClose, onInst
             </Box>
 
             <Typography variant="caption" color="text.secondary">
-              Install dir otomatis: <code>C:\mt5bridge\acc-{shortAccountId(account?.id)}</code> · Bridge listen{' '}
+              Target dir akun otomatis: <code>{defaultTargetDir}</code> (MT5 <code>{defaultTargetDir}\mt5</code>, Bridge{' '}
+              <code>{defaultTargetDir}\bridge</code>) · Bridge listen{' '}
               <code>0.0.0.0:{portValid ? portNumber : '<port>'}</code> mode production.
               {selectedVpsIp ? (
                 <>
