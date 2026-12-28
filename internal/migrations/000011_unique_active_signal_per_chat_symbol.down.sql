@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS signals_one_active_per_chat_symbol_unique;

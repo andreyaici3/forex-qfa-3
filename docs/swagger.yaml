@@ -107,6 +107,23 @@ definitions:
     required:
     - channel_id
     type: object
+  handler.IngestRequest:
+    properties:
+      chat_id:
+        type: string
+      direction:
+        type: string
+      hit_tp:
+        type: string
+      symbol:
+        type: string
+      take_profit:
+        type: string
+      tp_index:
+        type: string
+      zone:
+        type: string
+    type: object
   handler.LoginRequest:
     properties:
       email:
@@ -136,6 +153,22 @@ definitions:
     - email
     - name
     - password
+    type: object
+  handler.SignalDetailResponse:
+    properties:
+      hits:
+        items:
+          $ref: '#/definitions/model.SignalTPHit'
+        type: array
+      signal:
+        $ref: '#/definitions/model.Signal'
+    type: object
+  handler.SignalListResponse:
+    properties:
+      signals:
+        items:
+          $ref: '#/definitions/model.Signal'
+        type: array
     type: object
   handler.StrategyRequest:
     properties:
@@ -236,6 +269,24 @@ definitions:
     - name
     - slug
     type: object
+  internal_metatrader5_model.Direction:
+    enum:
+    - long
+    - short
+    - both
+    type: string
+    x-enum-varnames:
+    - DirectionLong
+    - DirectionShort
+    - DirectionBoth
+  internal_signal_model.Direction:
+    enum:
+    - buy
+    - sell
+    type: string
+    x-enum-varnames:
+    - DirectionBuy
+    - DirectionSell
   model.Account:
     properties:
       account_type:
@@ -488,16 +539,6 @@ definitions:
     - CurrencyUSD
     - CurrencyIDR
     - CurrencyUSC
-  model.Direction:
-    enum:
-    - long
-    - short
-    - both
-    type: string
-    x-enum-varnames:
-    - DirectionLong
-    - DirectionShort
-    - DirectionBoth
   model.ExitMode:
     enum:
     - tp_sl
@@ -522,6 +563,68 @@ definitions:
     x-enum-varnames:
     - SLModePips
     - SLModePercentage
+  model.Signal:
+    properties:
+      chat_id:
+        type: string
+      close_reason:
+        type: string
+      closed_at:
+        type: string
+      closed_by_signal_id:
+        type: string
+      created_at:
+        type: string
+      direction:
+        $ref: '#/definitions/internal_signal_model.Direction'
+      hit_tp_count:
+        type: integer
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/model.Status'
+      symbol:
+        type: string
+      take_profit:
+        type: string
+      take_profit_targets:
+        items:
+          type: number
+        type: array
+      total_pips:
+        type: number
+      updated_at:
+        type: string
+      zone:
+        type: string
+      zone_high:
+        type: number
+      zone_low:
+        type: number
+    type: object
+  model.SignalTPHit:
+    properties:
+      created_at:
+        type: string
+      hit_tp:
+        type: string
+      id:
+        type: string
+      pips:
+        type: number
+      signal_id:
+        type: string
+      tp_number:
+        type: integer
+    type: object
+  model.Status:
+    enum:
+    - active
+    - closed
+    type: string
+    x-enum-varnames:
+    - StatusActive
+    - StatusClosed
   model.Strategy:
     properties:
       account_id:
@@ -531,7 +634,7 @@ definitions:
       created_at:
         type: string
       direction:
-        $ref: '#/definitions/model.Direction'
+        $ref: '#/definitions/internal_metatrader5_model.Direction'
       enabled:
         type: boolean
       exit_mode:
@@ -690,12 +793,122 @@ definitions:
     x-enum-varnames:
     - StatusSuccess
     - StatusError
+  service.IngestResult:
+    properties:
+      action:
+        type: string
+      hit:
+        $ref: '#/definitions/model.SignalTPHit'
+      previous_signal:
+        $ref: '#/definitions/model.Signal'
+      signal:
+        $ref: '#/definitions/model.Signal'
+    type: object
 info:
   contact: {}
   description: API documentation for Forex QFA trading application.
   title: Forex QFA API
   version: "1.0"
 paths:
+  /api/v1/admin/signals:
+    get:
+      description: List signal history with optional filters. Admin only.
+      parameters:
+      - description: active or closed
+        in: query
+        name: status
+        type: string
+      - description: Symbol
+        in: query
+        name: symbol
+        type: string
+      - description: Chat ID
+        in: query
+        name: chat_id
+        type: string
+      - description: Limit (default 100, max 500)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SignalListResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List recorded signals
+      tags:
+      - Signals
+  /api/v1/admin/signals/{id}:
+    get:
+      description: Get one recorded signal with its TP hit history. Admin only.
+      parameters:
+      - description: Signal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SignalDetailResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get recorded signal detail
+      tags:
+      - Signals
   /api/v1/auth/login:
     post:
       consumes:
@@ -1274,6 +1487,99 @@ paths:
       summary: Assign a channel to a member
       tags:
       - Subscriptions
+  /api/v1/me/signals:
+    get:
+      description: List recorded signals visible to the authenticated member. Subscription
+        gating will be added later.
+      parameters:
+      - description: active or closed
+        in: query
+        name: status
+        type: string
+      - description: Symbol
+        in: query
+        name: symbol
+        type: string
+      - description: Chat ID
+        in: query
+        name: chat_id
+        type: string
+      - description: Limit (default 100, max 500)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SignalListResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List recorded signals for member
+      tags:
+      - Signals
+  /api/v1/me/signals/{id}:
+    get:
+      description: Get one recorded signal with TP hit history for the authenticated
+        member. Subscription gating will be added later.
+      parameters:
+      - description: Signal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SignalDetailResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get recorded signal detail for member
+      tags:
+      - Signals
   /api/v1/metatrader/accounts:
     get:
       description: List all MetaTrader accounts owned by the authenticated user.
@@ -2101,6 +2407,75 @@ paths:
       summary: Update a per-symbol strategy
       tags:
       - MetaTrader Strategies
+  /api/v1/signals/ingest:
+    post:
+      consumes:
+      - application/json
+      description: Receive signal payload. Entry payload has symbol, zone, direction,
+        take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp
+        and optional tp_index (duplicate hits are ignored). Opposite direction for
+        the same symbol and chat_id closes the previous active signal. Protected by
+        X-API-KEY header.
+      parameters:
+      - description: API Key
+        in: header
+        name: X-API-KEY
+        required: true
+        type: string
+      - description: Signal payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.IngestRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.IngestResult'
+              type: object
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.IngestResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      summary: Ingest signal entry or TP hit
+      tags:
+      - Signals
   /api/v1/subscription-codes/{id}:
     delete:
       parameters:

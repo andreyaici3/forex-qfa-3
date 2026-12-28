@@ -117,6 +117,7 @@ docker compose down
 | `JWT_ACCESS_TOKEN_TTL` | `15m` | Durasi token, format `time.Duration` Go. |
 | `ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Daftar origin browser, dipisahkan koma. Kosong berarti request lintas origin ditolak. |
 | `MT5_CREDENTIALS_KEY` | — | Kunci AES-256-GCM dalam Base64, harus decode menjadi 32 byte. |
+| `SIGNAL_API_KEY` | — | Static API key untuk header `X-API-KEY` pada `POST /api/v1/signals/ingest`. |
 | `API_PORT` | `8080` | Port host yang dipakai Docker Compose. |
 | `VERSION` | `latest` | Tag image pada Docker Compose dan Makefile. |
 
@@ -145,6 +146,9 @@ Authorization: Bearer <access_token>
 | `POST`, `GET`, `DELETE` | `/api/v1/channels/{id}/subscriptions` | Admin; menetapkan, melihat, atau mencabut subscription. Pencabutan menerima `userID` sebagai query parameter. |
 | `POST` | `/api/v1/subscriptions/redeem` | Pengguna terautentikasi; redeem kode. |
 | `GET` | `/api/v1/subscriptions` | Pengguna terautentikasi; melihat subscription sendiri. |
+| `POST` | `/api/v1/signals/ingest` | Publik dengan header `X-API-KEY`; menerima payload entry signal atau `hit_tp`. |
+| `GET` | `/api/v1/admin/signals` | Admin; melihat riwayat signal yang tercatat. |
+| `GET` | `/api/v1/admin/signals/{id}` | Admin; detail signal beserta riwayat hit TP. |
 
 Format body, parameter, dan skema respons lengkap tersedia di Swagger UI pada `http://localhost:8080/swagger/index.html` setelah aplikasi berjalan.
 

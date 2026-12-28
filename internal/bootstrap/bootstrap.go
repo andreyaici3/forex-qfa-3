@@ -23,6 +23,9 @@ import (
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	mt5Repository "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/repository"
 	mt5Service "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
+	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
+	signalRepository "github.com/andreyaici3/forex-qfa-3/internal/signal/repository"
+	signalService "github.com/andreyaici3/forex-qfa-3/internal/signal/service"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
 	subscriptionRepository "github.com/andreyaici3/forex-qfa-3/internal/subscription/repository"
 	subscriptionService "github.com/andreyaici3/forex-qfa-3/internal/subscription/service"
@@ -120,6 +123,10 @@ func Initialize() (*Container, error) {
 	)
 	subscriptionHdl := subscriptionHandler.NewSubscriptionHandler(subscriptionSvc)
 
+	signalRepo := signalRepository.NewPostgresSignalRepository(db)
+	signalSvc := signalService.NewSignalService(signalRepo)
+	signalHdl := signalHandler.NewSignalHandler(signalSvc)
+
 	// ALLOWED_ORIGINS is a comma-separated list; empty disables CORS and the
 	// middleware logs a warning so misconfiguration is visible.
 	cors := httpMiddleware.DefaultCORS(cfg.CORS.AllowedOrigins)
@@ -132,6 +139,8 @@ func Initialize() (*Container, error) {
 		bridgeHdl,
 		channelHdl,
 		subscriptionHdl,
+		signalHdl,
+		cfg.SignalAPIKey,
 		logger,
 		cors,
 	)

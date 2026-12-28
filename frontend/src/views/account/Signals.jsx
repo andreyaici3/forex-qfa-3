@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
 
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
-import CardActionArea from '@mui/material/CardActionArea';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
@@ -16,104 +15,183 @@ import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
-import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
-import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import WifiTetheringOutlinedIcon from '@mui/icons-material/WifiTetheringOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
-import AuthImage from 'ui-component/AuthImage';
-import { signalApi, subscribeSignalStream } from 'api/client';
+import { signalApi } from 'api/client';
 
 function formatDate(v) {
   return v ? new Date(v).toLocaleString('id-ID') : '-';
 }
-function fmt(v) {
-  if (v === undefined || v === null) return '-';
-  if (v === '****') return '****';
-  const n = Number(v);
-  return Number.isNaN(n) ? String(v) : n.toLocaleString('id-ID', { maximumFractionDigits: 6 });
+
+function formatPips(v) {
+  const n = Number(v || 0);
+  return `${n > 0 ? '+' : ''}${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}`;
 }
 
-function SignalFields({ sig }) {
+function directionChipProps(direction) {
+  if (direction === 'buy') return { color: 'success', label: 'BUY' };
+  if (direction === 'sell') return { color: 'error', label: 'SELL' };
+  return { color: 'default', label: String(direction || '-').toUpperCase() };
+}
+
+function SignalCard({ signal, onDetail }) {
+  const direction = directionChipProps(signal.direction);
+  const targets = Array.isArray(signal.take_profit_targets) ? signal.take_profit_targets : [];
+  const hitCount = Number(signal.hit_tp_count || 0);
+
   return (
-    <Grid container spacing={1.5}>
-      {[
-        ['Entry', fmt(sig.price)],
-        ['Take Profit', fmt(sig.tp)],
-        ['Stop Loss', fmt(sig.sl)],
-        ['RR', sig.rr === '****' ? '****' : fmt(sig.rr)],
-        ['Timeframe', sig.timeframe],
-        ['Published', formatDate(sig.published_at || sig.created_at)]
-      ].map(([label, val]) => (
-        <Grid key={label} size={{ xs: 6, sm: 4, md: 2 }}>
-          <Typography variant="caption" color="text.secondary" display="block">
-            {label}
+    <Card variant="outlined" sx={{ height: '100%' }}>
+      <Stack spacing={1.5} sx={{ p: 2 }}>
+        <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="h4">{signal.symbol}</Typography>
+            <Chip size="small" color={direction.color} label={direction.label} />
+            <Chip
+              size="small"
+              variant="outlined"
+              color={signal.status === 'active' ? 'success' : 'default'}
+              label={signal.status === 'active' ? 'AKTIF' : 'CLOSED'}
+            />
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            Chat {signal.chat_id}
           </Typography>
-          <Typography variant="body2" fontWeight={700}>
-            {val}
+        </Stack>
+
+        <Divider />
+
+        <Stack spacing={0.75}>
+          <Typography variant="body2">
+            <strong>Zone:</strong> {signal.zone}
           </Typography>
-        </Grid>
-      ))}
-    </Grid>
+          {(signal.zone_low !== null || signal.zone_high !== null) && (
+            <Typography variant="caption" color="text.secondary">
+              Range: {signal.zone_low ?? '-'} — {signal.zone_high ?? '-'}
+            </Typography>
+          )}
+          <Typography variant="body2">
+            <strong>Take Profit:</strong> {signal.take_profit}
+          </Typography>
+        </Stack>
+
+        <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+          {targets.map((target, index) => {
+            const hit = index < hitCount;
+            return (
+              <Chip
+                key={`${signal.id}-target-${index}`}
+                size="small"
+                label={`TP${index + 1}: ${target}`}
+                color={hit ? 'success' : 'default'}
+                variant={hit ? 'filled' : 'outlined'}
+                icon={hit ? <CheckCircleOutlineIcon /> : undefined}
+              />
+            );
+          })}
+        </Stack>
+
+        <Divider />
+
+        <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap>
+          <Box>
+            <Typography variant="caption" color="text.secondary" display="block">
+              Hit TP
+            </Typography>
+            <Typography variant="subtitle1" fontWeight={700}>
+              {hitCount}
+              {targets.length > 0 ? ` / ${targets.length}` : ''}
+            </Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary" display="block">
+              Total Pips
+            </Typography>
+            <Typography variant="subtitle1" fontWeight={700} color={Number(signal.total_pips || 0) >= 0 ? 'success.main' : 'error.main'}>
+              {formatPips(signal.total_pips)} pips
+            </Typography>
+          </Box>
+          <Box>
+            <Typography variant="caption" color="text.secondary" display="block">
+              Masuk
+            </Typography>
+            <Typography variant="body2">{formatDate(signal.created_at)}</Typography>
+          </Box>
+          {signal.closed_at && (
+            <Box>
+              <Typography variant="caption" color="text.secondary" display="block">
+                Ditutup
+              </Typography>
+              <Typography variant="body2">{formatDate(signal.closed_at)}</Typography>
+            </Box>
+          )}
+        </Stack>
+
+        {signal.close_reason && (
+          <Alert severity="warning" sx={{ py: 0 }}>
+            Ditutup karena signal berlawanan ({signal.close_reason}).
+          </Alert>
+        )}
+
+        <Button size="small" variant="outlined" onClick={() => onDetail(signal)} sx={{ alignSelf: 'flex-start' }}>
+          Detail Hit TP
+        </Button>
+      </Stack>
+    </Card>
   );
 }
 
 export default function MemberSignals() {
   const [signals, setSignals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [streamStatus, setStreamStatus] = useState('connecting');
+
+  const [detailOpen, setDetailOpen] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [detailHits, setDetailHits] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-  const [stats, setStats] = useState(null);
 
-  const load = useCallback(async () => {
-    setError('');
+  const load = useCallback(async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setError('');
+    }
+
     try {
-      const data = await signalApi.memberList({ limit: 50 });
-      setSignals(data?.signals || []);
+      const data = await signalApi.memberList({ limit: 100 });
+      setSignals(Array.isArray(data?.signals) ? data.signals : []);
+      setError('');
     } catch (err) {
-      setError(err.message || 'Gagal memuat signal');
+      if (!silent) {
+        setError(err.message || 'Gagal memuat signal');
+      }
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     load();
-    signalApi
-      .memberStats({})
-      .then((res) => setStats(res?.stats || null))
-      .catch(() => {});
-    const stop = subscribeSignalStream(
-      '/api/v1/me/signals/stream',
-      (evt) => {
-        const sig = evt?.data?.signal;
-        if (!sig) return;
-        setSignals((prev) => {
-          if (sig.status === 'active') {
-            const exists = prev.some((s) => s.id === sig.id);
-            if (exists) {
-              return prev.map((s) => (s.id === sig.id ? { ...s, ...sig, image_url: sig.image_url || s.image_url } : s));
-            }
-            return [sig, ...prev];
-          }
-          return prev.filter((s) => s.id !== sig.id);
-        });
-      },
-      setStreamStatus
-    );
-    return stop;
+    const timer = window.setInterval(() => load(true), 5000);
+    return () => window.clearInterval(timer);
   }, [load]);
 
-  const openDetail = async (sig) => {
-    setDetail(sig);
+  const openDetail = async (signal) => {
+    setDetailOpen(true);
+    setDetail(signal);
+    setDetailHits([]);
     setDetailError('');
     setDetailLoading(true);
     try {
-      const res = await signalApi.memberDetail(sig.id);
-      if (res?.signal) setDetail(res.signal);
+      const data = await signalApi.memberDetail(signal.id);
+      if (data?.signal) setDetail(data.signal);
+      setDetailHits(Array.isArray(data?.hits) ? data.hits : []);
     } catch (err) {
       setDetailError(err.message || 'Gagal memuat detail signal');
     } finally {
@@ -121,135 +199,136 @@ export default function MemberSignals() {
     }
   };
 
-  const hasMasked = signals.some((s) => s.price === '****');
+  const activeSignals = signals.filter((signal) => signal.status === 'active');
+  const closedSignals = signals.filter((signal) => signal.status !== 'active');
 
   return (
     <Stack spacing={2}>
       <MainCard
         title="Signal Live"
         secondary={
-          <Chip
+          <Button
             size="small"
-            icon={<WifiTetheringOutlinedIcon />}
-            label={streamStatus === 'connected' ? 'Realtime aktif' : streamStatus === 'reconnecting' ? 'Menyambung ulang...' : 'Menyambung...'}
-            color={streamStatus === 'connected' ? 'success' : 'default'}
             variant="outlined"
-          />
+            startIcon={refreshing ? <CircularProgress size={14} /> : <RefreshOutlinedIcon />}
+            onClick={() => load(false)}
+            disabled={loading || refreshing}
+          >
+            Refresh
+          </Button>
         }
       >
         <Stack spacing={1.5}>
-          {stats && (
-            <Alert severity={stats.total_pips >= 0 ? 'success' : 'error'}>
-              Pips bulan ini ({stats.month}): <strong>
-                {stats.total_pips > 0 ? '+' : ''}
-                {Number(stats.total_pips || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} pips
-              </strong>{' '}
-              · {stats.wins}W / {stats.losses}L dari {stats.closed_signals} signal closed · Cons Profit{' '}
-              <strong>{stats.current_win_streak ?? 0}x</strong> (all-time {stats.max_win_streak ?? 0}x) · Cons Lose{' '}
-              <strong>{stats.current_loss_streak ?? 0}x</strong> (all-time {stats.max_loss_streak ?? 0}x)
-            </Alert>
-          )}
-          {hasMasked && (
-            <Alert severity="warning" icon={<LockOutlinedIcon />}>
-              Akses Anda masih masked karena belum ada akun MT5 dengan lisensi aktif.{' '}
-              <Button component={RouterLink} to="/account/billing" size="small">
-                Kelola langganan
-              </Button>
-            </Alert>
-          )}
+          <Alert severity="info">
+            Mode testing: semua member yang login dapat melihat signal. Pembatasan khusus member dengan subscription akan
+            diaktifkan nanti.
+          </Alert>
+          <Typography variant="caption" color="text.secondary">
+            Data otomatis diperbarui setiap 5 detik.
+          </Typography>
           {error && <Alert severity="error">{error}</Alert>}
           {loading && (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
               <CircularProgress />
             </Box>
           )}
-          {!loading && signals.length === 0 && <Typography color="text.secondary">Belum ada signal aktif.</Typography>}
         </Stack>
       </MainCard>
 
-      <Grid container spacing={2}>
-        {signals.map((sig) => (
-          <Grid key={sig.id} size={{ xs: 12, md: 6 }}>
-            <Card variant="outlined" sx={{ height: '100%' }}>
-              <CardActionArea onClick={() => openDetail(sig)} sx={{ p: 2, height: '100%' }}>
-                <Stack spacing={1.5}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center">
-                    <Typography variant="subtitle1" fontWeight={700}>
-                      {sig.code}
-                    </Typography>
-                    <Stack direction="row" spacing={0.5}>
-                      <Chip size="small" label="ACTIVE" color="success" />
-                      {sig.full_access || sig.price !== '****' ? (
-                        <Chip size="small" label="Full" color="primary" variant="outlined" />
-                      ) : (
-                        <Chip size="small" label="Masked" icon={<LockOutlinedIcon />} variant="outlined" />
-                      )}
-                    </Stack>
-                  </Stack>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                    <Typography variant="h4">{sig.symbol}</Typography>
-                    <Chip
-                      size="small"
-                      label={sig.direction?.toUpperCase()}
-                      color={sig.direction === 'buy' ? 'success' : 'error'}
-                      variant="outlined"
-                    />
-                    <Chip size="small" label={sig.order_type} variant="outlined" />
-                    <Chip size="small" label={`TF ${sig.timeframe}`} variant="outlined" />
-                  </Stack>
-                  <SignalFields sig={sig} />
-                  {sig.image_url && (
-                    <AuthImage src={sig.image_url} alt={`${sig.code} chart`} sx={{ maxHeight: 180 }} />
-                  )}
-                </Stack>
-              </CardActionArea>
-            </Card>
-          </Grid>
-        ))}
-      </Grid>
+      {!loading && (
+        <>
+          <MainCard title={`Signal Aktif (${activeSignals.length})`}>
+            {activeSignals.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Belum ada signal aktif.
+              </Typography>
+            ) : (
+              <Grid container spacing={2}>
+                {activeSignals.map((signal) => (
+                  <Grid key={signal.id} size={{ xs: 12, lg: 6 }}>
+                    <SignalCard signal={signal} onDetail={openDetail} />
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </MainCard>
 
-      <Dialog open={Boolean(detail)} onClose={() => setDetail(null)} maxWidth="md" fullWidth>
+          <MainCard title={`Riwayat Signal (${closedSignals.length})`}>
+            {closedSignals.length === 0 ? (
+              <Typography variant="body2" color="text.secondary">
+                Belum ada riwayat signal.
+              </Typography>
+            ) : (
+              <Grid container spacing={2}>
+                {closedSignals.map((signal) => (
+                  <Grid key={signal.id} size={{ xs: 12, lg: 6 }}>
+                    <SignalCard signal={signal} onDetail={openDetail} />
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </MainCard>
+        </>
+      )}
+
+      <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <VisibilityOutlinedIcon fontSize="small" />
-            <Typography variant="h4">{detail?.code}</Typography>
-            {detail?.status && <Chip size="small" label={detail.status} color="success" />}
-          </Stack>
+          Detail Signal — {detail?.symbol} ({String(detail?.direction || '').toUpperCase()})
         </DialogTitle>
         <DialogContent dividers>
-          {detailLoading ? (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-              <CircularProgress />
-            </Box>
-          ) : (
-            <Stack spacing={2}>
-              {detailError && <Alert severity="error">{detailError}</Alert>}
-              {detail && (
-                <>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                    <Typography variant="h3">{detail.symbol}</Typography>
-                    <Chip label={detail.direction?.toUpperCase()} color={detail.direction === 'buy' ? 'success' : 'error'} variant="outlined" />
-                    <Chip label={detail.order_type} variant="outlined" />
-                    <Chip label={`TF ${detail.timeframe}`} variant="outlined" />
+          <Stack spacing={2}>
+            {detailError && <Alert severity="error">{detailError}</Alert>}
+            {detail && (
+              <>
+                <Stack spacing={0.5}>
+                  <Typography variant="body2">
+                    <strong>Zone:</strong> {detail.zone}
+                  </Typography>
+                  <Typography variant="body2">
+                    <strong>Take Profit:</strong> {detail.take_profit}
+                  </Typography>
+                  <Typography variant="body2">
+                    <strong>Hit TP:</strong> {detail.hit_tp_count || 0} · <strong>Total Pips:</strong>{' '}
+                    {formatPips(detail.total_pips)}
+                  </Typography>
+                </Stack>
+                <Divider />
+                <Typography variant="subtitle2">Riwayat Hit TP</Typography>
+                {detailLoading ? (
+                  <Box sx={{ display: 'flex', justifyContent: 'center', py: 2 }}>
+                    <CircularProgress size={22} />
+                  </Box>
+                ) : detailHits.length === 0 ? (
+                  <Typography variant="body2" color="text.secondary">
+                    Belum ada hit TP untuk signal ini.
+                  </Typography>
+                ) : (
+                  <Stack spacing={1}>
+                    {detailHits.map((hit) => (
+                      <Card key={hit.id} variant="outlined" sx={{ p: 1.5 }}>
+                        <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                          <Chip size="small" color="success" label={`TP ${hit.tp_number}`} />
+                          <Typography variant="body2" sx={{ flex: 1 }}>
+                            {hit.hit_tp}
+                          </Typography>
+                          <Typography variant="subtitle2" fontWeight={700}>
+                            {formatPips(hit.pips)} pips
+                          </Typography>
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary">
+                          {formatDate(hit.created_at)}
+                        </Typography>
+                      </Card>
+                    ))}
                   </Stack>
-                  <SignalFields sig={detail} />
-                  {detail.note && (
-                    <>
-                      <Divider />
-                      <Typography variant="body2">Note: {detail.note}</Typography>
-                    </>
-                  )}
-                  {detail.image_url && (
-                    <>
-                      <Divider />
-                      <AuthImage src={detail.image_url} alt={`${detail.code} chart`} />
-                    </>
-                  )}
-                </>
-              )}
-            </Stack>
-          )}
+                )}
+              </>
+            )}
+          </Stack>
         </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDetailOpen(false)}>Tutup</Button>
+        </DialogActions>
       </Dialog>
     </Stack>
   );

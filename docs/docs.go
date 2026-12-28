@@ -15,6 +15,169 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/admin/signals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List signal history with optional filters. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "List recorded signals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "active or closed",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Symbol",
+                        "name": "symbol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Chat ID",
+                        "name": "chat_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit (default 100, max 500)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SignalListResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/signals/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get one recorded signal with its TP hit history. Admin only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "Get recorded signal detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Signal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SignalDetailResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auth/login": {
             "post": {
                 "description": "Authenticate user and generate access token.",
@@ -940,6 +1103,157 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/me/signals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List recorded signals visible to the authenticated member. Subscription gating will be added later.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "List recorded signals for member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "active or closed",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Symbol",
+                        "name": "symbol",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Chat ID",
+                        "name": "chat_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit (default 100, max 500)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SignalListResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/me/signals/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get one recorded signal with TP hit history for the authenticated member. Subscription gating will be added later.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "Get recorded signal detail for member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Signal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SignalDetailResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.Envelope"
                         }
@@ -2287,6 +2601,113 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/signals/ingest": {
+            "post": {
+                "description": "Receive signal payload. Entry payload has symbol, zone, direction, take_profit, chat_id. TP hit payload has symbol, direction, chat_id, hit_tp and optional tp_index (duplicate hits are ignored). Opposite direction for the same symbol and chat_id closes the previous active signal. Protected by X-API-KEY header.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "Ingest signal entry or TP hit",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "API Key",
+                        "name": "X-API-KEY",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Signal payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.IngestRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.IngestResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.IngestResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/subscription-codes/{id}": {
             "delete": {
                 "security": [
@@ -2643,6 +3064,32 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.IngestRequest": {
+            "type": "object",
+            "properties": {
+                "chat_id": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "hit_tp": {
+                    "type": "string"
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "take_profit": {
+                    "type": "string"
+                },
+                "tp_index": {
+                    "type": "string"
+                },
+                "zone": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.LoginRequest": {
             "type": "object",
             "required": [
@@ -2685,6 +3132,31 @@ const docTemplate = `{
                 },
                 "password": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.SignalDetailResponse": {
+            "type": "object",
+            "properties": {
+                "hits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.SignalTPHit"
+                    }
+                },
+                "signal": {
+                    "$ref": "#/definitions/model.Signal"
+                }
+            }
+        },
+        "handler.SignalListResponse": {
+            "type": "object",
+            "properties": {
+                "signals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Signal"
+                    }
                 }
             }
         },
@@ -2830,6 +3302,30 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "internal_metatrader5_model.Direction": {
+            "type": "string",
+            "enum": [
+                "long",
+                "short",
+                "both"
+            ],
+            "x-enum-varnames": [
+                "DirectionLong",
+                "DirectionShort",
+                "DirectionBoth"
+            ]
+        },
+        "internal_signal_model.Direction": {
+            "type": "string",
+            "enum": [
+                "buy",
+                "sell"
+            ],
+            "x-enum-varnames": [
+                "DirectionBuy",
+                "DirectionSell"
+            ]
         },
         "model.Account": {
             "type": "object",
@@ -3212,19 +3708,6 @@ const docTemplate = `{
                 "CurrencyUSC"
             ]
         },
-        "model.Direction": {
-            "type": "string",
-            "enum": [
-                "long",
-                "short",
-                "both"
-            ],
-            "x-enum-varnames": [
-                "DirectionLong",
-                "DirectionShort",
-                "DirectionBoth"
-            ]
-        },
         "model.ExitMode": {
             "type": "string",
             "enum": [
@@ -3258,6 +3741,99 @@ const docTemplate = `{
                 "SLModePercentage"
             ]
         },
+        "model.Signal": {
+            "type": "object",
+            "properties": {
+                "chat_id": {
+                    "type": "string"
+                },
+                "close_reason": {
+                    "type": "string"
+                },
+                "closed_at": {
+                    "type": "string"
+                },
+                "closed_by_signal_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "direction": {
+                    "$ref": "#/definitions/internal_signal_model.Direction"
+                },
+                "hit_tp_count": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/model.Status"
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "take_profit": {
+                    "type": "string"
+                },
+                "take_profit_targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "number"
+                    }
+                },
+                "total_pips": {
+                    "type": "number"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "zone": {
+                    "type": "string"
+                },
+                "zone_high": {
+                    "type": "number"
+                },
+                "zone_low": {
+                    "type": "number"
+                }
+            }
+        },
+        "model.SignalTPHit": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "hit_tp": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "pips": {
+                    "type": "number"
+                },
+                "signal_id": {
+                    "type": "string"
+                },
+                "tp_number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "model.Status": {
+            "type": "string",
+            "enum": [
+                "active",
+                "closed"
+            ],
+            "x-enum-varnames": [
+                "StatusActive",
+                "StatusClosed"
+            ]
+        },
         "model.Strategy": {
             "type": "object",
             "properties": {
@@ -3271,7 +3847,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "direction": {
-                    "$ref": "#/definitions/model.Direction"
+                    "$ref": "#/definitions/internal_metatrader5_model.Direction"
                 },
                 "enabled": {
                     "type": "boolean"
@@ -3506,6 +4082,23 @@ const docTemplate = `{
                 "StatusSuccess",
                 "StatusError"
             ]
+        },
+        "service.IngestResult": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "hit": {
+                    "$ref": "#/definitions/model.SignalTPHit"
+                },
+                "previous_signal": {
+                    "$ref": "#/definitions/model.Signal"
+                },
+                "signal": {
+                    "$ref": "#/definitions/model.Signal"
+                }
+            }
         }
     },
     "securityDefinitions": {

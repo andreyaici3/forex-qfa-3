@@ -12,6 +12,7 @@ import (
 	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
+	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
 	"github.com/andreyaici3/forex-qfa-3/internal/web"
 	"github.com/gin-gonic/gin"
@@ -27,6 +28,8 @@ type Router struct {
 	bridgeHandler       *mt5Handler.BridgeHandler
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
+	signalHandler       *signalHandler.SignalHandler
+	signalAPIKey        string
 	logger              *slog.Logger
 	cors                httpMiddleware.CORS
 }
@@ -39,6 +42,8 @@ func NewRouter(
 	bridgeHandler *mt5Handler.BridgeHandler,
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
+	signalHandler *signalHandler.SignalHandler,
+	signalAPIKey string,
 	logger *slog.Logger,
 	cors httpMiddleware.CORS,
 ) *Router {
@@ -56,6 +61,8 @@ func NewRouter(
 		bridgeHandler:       bridgeHandler,
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
+		signalHandler:       signalHandler,
+		signalAPIKey:        signalAPIKey,
 		logger:              logger,
 		cors:                cors,
 	}
@@ -88,6 +95,7 @@ func (r *Router) Setup() *gin.Engine {
 		r.registerBridgeRoutes(api)
 		r.registerChannelRoutes(api)
 		r.registerSubscriptionRoutes(api)
+		r.registerSignalRoutes(api)
 	}
 
 	// Embedded frontend: serve the SPA for everything not handled above.
@@ -208,5 +216,32 @@ func (r *Router) registerSubscriptionRoutes(api *gin.RouterGroup) {
 	{
 		adminChannelCodes.POST("", r.subscriptionHandler.CreateCode)
 		adminChannelCodes.GET("", r.subscriptionHandler.ListCodes)
+	}
+}
+
+// registerSignalRoutes wires external signal ingestion (X-API-KEY) and
+// admin-only signal history reads.
+func (r *Router) registerSignalRoutes(api *gin.RouterGroup) {
+	api.POST(
+		"/signals/ingest",
+		httpMiddleware.APIKey("X-API-KEY", r.signalAPIKey),
+		r.signalHandler.Ingest,
+	)
+
+	adminSignals := api.Group("/admin/signals")
+	adminSignals.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminSignals.GET("", r.signalHandler.List)
+		adminSignals.GET("/:id", r.signalHandler.Get)
+	}
+
+	memberSignals := api.Group("/me/signals")
+	memberSignals.Use(r.authMiddleware.Authenticate())
+	{
+		memberSignals.GET("", r.signalHandler.ListMine)
+		memberSignals.GET("/:id", r.signalHandler.GetMine)
 	}
 }

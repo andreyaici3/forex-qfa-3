@@ -17,6 +17,7 @@ type Config struct {
 	Database         Database
 	JWT              JWTConfig
 	MetaTrader5      MetaTrader5Config
+	SignalAPIKey     string
 }
 
 // CORSConfig controls browser cross-origin access. Origins are parsed from a
@@ -122,6 +123,7 @@ func Load() (*Config, error) {
 		MetaTrader5: MetaTrader5Config{
 			CredentialsKey: getEnv("MT5_CREDENTIALS_KEY", ""),
 		},
+		SignalAPIKey: getEnv("SIGNAL_API_KEY", ""),
 	}
 
 	if err := cfg.Validate(); err != nil {
