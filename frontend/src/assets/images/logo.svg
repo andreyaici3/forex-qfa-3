@@ -1,0 +1,7 @@
+<svg width="122" height="34" viewBox="0 0 122 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="3" width="28" height="28" rx="7" fill="#2196F3"/>
+  <path d="M6.5 22.5L11 17.5L15 20.5L21.5 11.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="21.5" cy="11.5" r="2.1" fill="#FFFFFF"/>
+  <text x="35" y="24" font-family="Inter, Roboto, Arial, sans-serif" font-size="21" font-weight="800" fill="#102A43" letter-spacing="0.2">FX</text>
+  <text x="68" y="24" font-family="Inter, Roboto, Arial, sans-serif" font-size="18" font-weight="600" fill="#486581" letter-spacing="0.6">AUTO</text>
+</svg>

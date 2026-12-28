@@ -2,6 +2,8 @@
 
 Backend REST API untuk aplikasi Forex QFA. Project ini menyediakan autentikasi pengguna, pengelolaan akun MetaTrader, channel, dan subscription. API dibuat dengan Go dan Gin, menggunakan PostgreSQL, JWT, serta dokumentasi Swagger.
 
+Sejak overhaul ini, satu binary juga menyajikan frontend React/Vite yang di-embed ke dalam binary (sumber ada di `frontend/`). API `/api/v1` dan Swagger tetap tersedia seperti sebelumnya sehingga frontend lain tetap bisa mengonsumsi API.
+
 ## Fitur
 
 - Registrasi, login, dan autentikasi berbasis JWT.
@@ -10,6 +12,8 @@ Backend REST API untuk aplikasi Forex QFA. Project ini menyediakan autentikasi p
 - Redeem code dan pengelolaan subscription pengguna.
 - Migrasi database yang di-embed dan dapat dijalankan saat aplikasi mulai.
 - Middleware request ID, logging, recovery, dan konfigurasi CORS.
+- Frontend React/Vite di-embed di dalam binary yang sama, disajikan di `/` dengan SPA fallback.
+- Swagger UI tetap tersedia di `/swagger/index.html`.
 
 ## Teknologi
 
@@ -19,6 +23,7 @@ Backend REST API untuk aplikasi Forex QFA. Project ini menyediakan autentikasi p
 - JWT
 - golang-migrate
 - Swagger
+- Frontend React 19 + Vite 7 (di-embed ke binary)
 - Docker
 
 ## Persyaratan
@@ -50,7 +55,32 @@ Backend REST API untuk aplikasi Forex QFA. Project ini menyediakan autentikasi p
    go run ./cmd/api
    ```
 
-   Aplikasi membaca `.env` bila tersedia, menghubungkan ke PostgreSQL, dan menjalankan migrasi otomatis jika `DB_AUTO_MIGRATE=true`. Endpoint API tersedia di `http://localhost:8080`.
+   Aplikasi membaca `.env` bila tersedia, menghubungkan ke PostgreSQL, dan menjalankan migrasi otomatis jika `DB_AUTO_MIGRATE=true`. Endpoint API tersedia di `http://localhost:8080`, frontend di `http://localhost:8080/`, dan Swagger UI di `http://localhost:8080/swagger/index.html`.
+
+## Build single binary (frontend + API)
+
+Frontend berada di `frontend/` dan hasil build-nya disimpan di `internal/web/dist/` lalu di-embed ke binary lewat `//go:embed all:dist`.
+
+```bash
+# Sekali saja (atau setelah dependency frontend berubah)
+make frontend-install
+
+# Build frontend + binary Linux tunggal di bin/api
+make build-binary
+# alias dari perintah di atas
+make build-all
+```
+
+`make build-binary` otomatis menjalankan `frontend-build` terlebih dahulu, jadi perubahan di `frontend/src/` ikut masuk ke binary. Hasil build frontend juga di-commit di `internal/web/dist/` sehingga `go build ./cmd/api` tetap bekerja tanpa Node/Yarn.
+
+Untuk development frontend dengan hot reload, jalankan backend lalu:
+
+```bash
+cd frontend
+corepack yarn start
+```
+
+Vite mem-proxy `/api` ke `http://localhost:8080` (lihat `frontend/vite.config.mjs`).
 
 ## Menjalankan dengan Docker Compose
 

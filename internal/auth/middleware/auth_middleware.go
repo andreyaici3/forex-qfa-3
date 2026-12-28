@@ -7,6 +7,7 @@ import (
 
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/token"
+	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -162,13 +163,15 @@ func bearerToken(header string) (string, bool) {
 }
 
 func unauthorized(c *gin.Context) {
-	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-		"message": "unauthorized",
+	c.AbortWithStatusJSON(http.StatusUnauthorized, response.Envelope{
+		Status:  response.StatusError,
+		Message: "unauthorized",
 	})
 }
 
 func forbidden(c *gin.Context) {
-	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-		"message": "forbidden",
+	c.AbortWithStatusJSON(http.StatusForbidden, response.Envelope{
+		Status:  response.StatusError,
+		Message: "forbidden",
 	})
 }

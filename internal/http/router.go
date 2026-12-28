@@ -13,6 +13,7 @@ import (
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
+	"github.com/andreyaici3/forex-qfa-3/internal/web"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -89,6 +90,10 @@ func (r *Router) Setup() *gin.Engine {
 		r.registerSubscriptionRoutes(api)
 	}
 
+	// Embedded frontend: serve the SPA for everything not handled above.
+	// Unknown /api/* paths still get a JSON 404 from the handler.
+	router.NoRoute(web.Handler())
+
 	return router
 }
 
@@ -101,7 +106,7 @@ func (r *Router) registerAuthRoutes(api *gin.RouterGroup) {
 		protected := auth.Group("")
 		protected.Use(r.authMiddleware.Authenticate())
 		{
-			protected.GET("/me", r.me)
+			protected.GET("/me", r.authHandler.Me)
 		}
 	}
 }
@@ -206,17 +211,4 @@ func (r *Router) registerSubscriptionRoutes(api *gin.RouterGroup) {
 		adminChannelCodes.POST("", r.subscriptionHandler.CreateCode)
 		adminChannelCodes.GET("", r.subscriptionHandler.ListCodes)
 	}
-}
-
-func (r *Router) me(c *gin.Context) {
-	identity, exists := authMiddleware.GetUserIdentity(c)
-	if !exists {
-		response.Unauthorized(c, "unauthorized")
-		return
-	}
-
-	response.Success(c, http.StatusOK, "User identity retrieved successfully", gin.H{
-		"user_id": identity.UserID,
-		"role":    identity.Role,
-	})
 }

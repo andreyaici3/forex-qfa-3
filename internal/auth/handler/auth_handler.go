@@ -6,16 +6,19 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	"github.com/andreyaici3/forex-qfa-3/internal/logging"
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 )
 
 type AuthUseCase interface {
 	Register(ctx context.Context, input service.RegisterInput) (*model.User, error)
 	Login(ctx context.Context, input service.LoginInput) (*model.User, error)
+	GetUser(ctx context.Context, id uuid.UUID) (*model.User, error)
 }
 
 type TokenGenerator interface {
@@ -139,6 +142,43 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	)
 }
 
+// Me godoc
+// @Summary Get current user profile
+// @Description Return the authenticated user's profile.
+// @Tags Authentication
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope{data=model.User}
+// @Failure 401 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/auth/me [get]
+func (h *AuthHandler) Me(c *gin.Context) {
+	identity, exists := middleware.GetUserIdentity(c)
+	if !exists {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	user, err := h.authService.GetUser(c.Request.Context(), identity.UserID)
+	if err != nil {
+		if errors.Is(err, service.ErrUserNotFound) {
+			response.NotFound(c, "user not found")
+			return
+		}
+
+		logging.FromContext(c.Request.Context()).Error(
+			"failed to get user profile",
+			"error", err,
+		)
+
+		response.InternalServerError(c, "failed to get user profile")
+		return
+	}
+
+	response.Success(c, http.StatusOK, "User profile retrieved successfully", user)
+}
+
 func (h *AuthHandler) respondWithToken(
 	c *gin.Context,
 	status int,
@@ -162,6 +202,7 @@ func (h *AuthHandler) respondWithToken(
 func (h *AuthHandler) handleRegisterError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrNameRequired),
+		errors.Is(err, service.ErrNameTooLong),
 		errors.Is(err, service.ErrEmailRequired),
 		errors.Is(err, service.ErrEmailInvalid),
 		errors.Is(err, service.ErrPasswordRequired),

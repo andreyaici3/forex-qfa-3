@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
@@ -101,6 +102,21 @@ func TestRegisterInvalidEmail(t *testing.T) {
 
 	if !errors.Is(err, ErrEmailInvalid) {
 		t.Fatalf("expected ErrEmailInvalid, got %v", err)
+	}
+}
+
+func TestRegisterNameTooLong(t *testing.T) {
+	repo := newMockUserRepository()
+	authService := NewAuthService(repo)
+
+	_, err := authService.Register(context.Background(), RegisterInput{
+		Name:     strings.Repeat("a", 101),
+		Email:    "andrey@example.com",
+		Password: "SecurePassword123!",
+	})
+
+	if !errors.Is(err, ErrNameTooLong) {
+		t.Fatalf("expected ErrNameTooLong, got %v", err)
 	}
 }
 

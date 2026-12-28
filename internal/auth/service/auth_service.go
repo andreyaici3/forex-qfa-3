@@ -10,11 +10,13 @@ import (
 
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/repository"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
 	ErrNameRequired       = errors.New("name is required")
+	ErrNameTooLong        = errors.New("name must not exceed 100 characters")
 	ErrEmailRequired      = errors.New("email is required")
 	ErrEmailInvalid       = errors.New("email is invalid")
 	ErrEmailAlreadyExists = errors.New("email already registered")
@@ -22,6 +24,7 @@ var (
 	ErrPasswordTooShort   = errors.New("password must be at least 8 characters")
 	ErrPasswordTooLong    = errors.New("password must not exceed 128 bytes")
 	ErrInvalidCredentials = errors.New("invalid email or password")
+	ErrUserNotFound       = errors.New("user not found")
 )
 
 type AuthService struct {
@@ -52,7 +55,7 @@ func (s *AuthService) Register(
 	}
 
 	if utf8.RuneCountInString(name) > 100 {
-		return nil, fmt.Errorf("name must not exceed 100 characters")
+		return nil, ErrNameTooLong
 	}
 
 	if email == "" {
@@ -147,6 +150,23 @@ func (s *AuthService) Login(
 
 	if !valid {
 		return nil, ErrInvalidCredentials
+	}
+
+	return user, nil
+}
+
+// GetUser returns the profile of a user by ID.
+func (s *AuthService) GetUser(
+	ctx context.Context,
+	id uuid.UUID,
+) (*model.User, error) {
+	user, err := s.userRepository.FindByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("find user by ID: %w", err)
+	}
+
+	if user == nil {
+		return nil, ErrUserNotFound
 	}
 
 	return user, nil

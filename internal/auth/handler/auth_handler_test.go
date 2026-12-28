@@ -4,15 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/model"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/service"
+	"github.com/andreyaici3/forex-qfa-3/internal/auth/token"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
 
@@ -21,9 +26,12 @@ type mockAuthUseCase struct {
 	registerErr  error
 	loginUser    *model.User
 	loginErr     error
+	getUser      *model.User
+	getUserErr   error
 
 	registerInput service.RegisterInput
 	loginInput    service.LoginInput
+	requestedID   uuid.UUID
 }
 
 func (m *mockAuthUseCase) Register(
@@ -40,6 +48,22 @@ func (m *mockAuthUseCase) Login(
 ) (*model.User, error) {
 	m.loginInput = input
 	return m.loginUser, m.loginErr
+}
+
+func (m *mockAuthUseCase) GetUser(
+	_ context.Context,
+	id uuid.UUID,
+) (*model.User, error) {
+	m.requestedID = id
+	return m.getUser, m.getUserErr
+}
+
+type mockTokenValidator struct {
+	claims *token.Claims
+}
+
+func (m *mockTokenValidator) Validate(_ string) (*token.Claims, error) {
+	return m.claims, nil
 }
 
 type mockTokenGenerator struct {
@@ -139,6 +163,14 @@ func TestAuthHandler_Register(t *testing.T) {
 			expectedStatus: http.StatusConflict,
 			expectedResult: "error",
 			expectedMsg:    service.ErrEmailAlreadyExists.Error(),
+		},
+		{
+			name:           "name too long",
+			body:           `{"name":"Andrey","email":"andrey@example.com","password":"StrongPassword123"}`,
+			serviceErr:     service.ErrNameTooLong,
+			expectedStatus: http.StatusBadRequest,
+			expectedResult: "error",
+			expectedMsg:    service.ErrNameTooLong.Error(),
 		},
 		{
 			name:           "internal service error",
@@ -356,6 +388,106 @@ func TestAuthHandler_Login(t *testing.T) {
 				if data.User.ID != user.ID {
 					t.Errorf("expected user ID %s, got %s",
 						user.ID, data.User.ID)
+				}
+			}
+		})
+	}
+}
+
+func setupMeRouter(authService AuthUseCase, userID uuid.UUID) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	middleware := authMiddleware.NewAuthMiddleware(&mockTokenValidator{
+		claims: &token.Claims{
+			Role: model.RoleMember,
+			RegisteredClaims: jwt.RegisteredClaims{
+				Subject: userID.String(),
+			},
+		},
+	}, logger)
+
+	handler := NewAuthHandler(authService, &mockTokenGenerator{}, 15*time.Minute)
+
+	router := gin.New()
+	router.GET("/me", middleware.Authenticate(), handler.Me)
+	return router
+}
+
+func TestAuthHandler_Me(t *testing.T) {
+	userID := uuid.New()
+	user := &model.User{
+		ID:    userID,
+		Name:  "Andrey",
+		Email: "andrey@example.com",
+		Role:  model.RoleMember,
+	}
+
+	tests := []struct {
+		name           string
+		user           *model.User
+		serviceErr     error
+		expectedStatus int
+		expectedMsg    string
+	}{
+		{
+			name:           "success",
+			user:           user,
+			expectedStatus: http.StatusOK,
+			expectedMsg:    "User profile retrieved successfully",
+		},
+		{
+			name:           "user not found",
+			serviceErr:     service.ErrUserNotFound,
+			expectedStatus: http.StatusNotFound,
+			expectedMsg:    "user not found",
+		},
+		{
+			name:           "internal service error",
+			serviceErr:     errors.New("database connection failed"),
+			expectedStatus: http.StatusInternalServerError,
+			expectedMsg:    "failed to get user profile",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			authService := &mockAuthUseCase{
+				getUser:    tt.user,
+				getUserErr: tt.serviceErr,
+			}
+
+			router := setupMeRouter(authService, userID)
+
+			req := httptest.NewRequest(http.MethodGet, "/me", nil)
+			req.Header.Set("Authorization", "Bearer valid-token")
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+
+			if recorder.Code != tt.expectedStatus {
+				t.Fatalf("expected status %d, got %d",
+					tt.expectedStatus, recorder.Code)
+			}
+
+			if authService.requestedID != userID {
+				t.Errorf("expected user ID %s, got %s",
+					userID, authService.requestedID)
+			}
+
+			envelope := decodeEnvelope(t, recorder)
+			if envelope.Message != tt.expectedMsg {
+				t.Errorf("expected message %q, got %q",
+					tt.expectedMsg, envelope.Message)
+			}
+
+			if tt.expectedStatus == http.StatusOK {
+				var data model.User
+				if err := json.Unmarshal(envelope.Data, &data); err != nil {
+					t.Fatalf("failed to decode user data: %v", err)
+				}
+				if data.Email != user.Email {
+					t.Errorf("expected email %q, got %q", user.Email, data.Email)
 				}
 			}
 		})

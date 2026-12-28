@@ -1,6 +1,9 @@
-.PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force build-binary docker-build docker-save
+.PHONY: migrate-create migrate-up migrate-down migrate-version swagger migrate-force frontend-install frontend-build build-binary build-binary-debug build-all docker-build docker-save
 
 MIGRATIONS_DIR := internal/migrations
+FRONTEND_DIR := frontend
+WEB_DIST := internal/web/dist
+YARN ?= corepack yarn
 IMAGE_NAME ?= forex-qfa-api
 VERSION ?= latest
 GOARCH ?= amd64
@@ -12,8 +15,16 @@ IMAGE := $(IMAGE_NAME):$(VERSION)
 BUILD_TAGS ?= nomsgpack
 BUILD_LDFLAGS ?= -s -w -buildid=
 
-# Build for the VPS architecture, then package the local binary into an image.
-build-binary:
+frontend-install:
+	cd $(FRONTEND_DIR) && $(YARN) install
+
+# Build the React frontend into internal/web/dist so it can be embedded in the
+# single Go binary.
+frontend-build:
+	cd $(FRONTEND_DIR) && $(YARN) build --outDir ../$(WEB_DIST) --emptyOutDir
+
+# Build frontend + one stripped Linux binary containing the embedded SPA.
+build-binary: frontend-build
 	@mkdir -p bin
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build \
 		-tags "$(BUILD_TAGS)" \
@@ -21,8 +32,11 @@ build-binary:
 		-trimpath \
 		-o bin/api ./cmd/api
 
+# Alias: build frontend and the production binary in one command.
+build-all: build-binary
+
 # Build a binary without stripping, useful for debugging crashes locally.
-build-binary-debug:
+build-binary-debug: frontend-build
 	@mkdir -p bin
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(GOARCH) go build \
 		-tags "$(BUILD_TAGS)" \

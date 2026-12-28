@@ -5,6 +5,9 @@
 *.log
 tmp/
 dist/
+# Exception: embedded frontend build is committed so `go build` works without Node.
+!internal/web/dist/
+!internal/web/dist/**
 
 .idea/
 .vscode/
