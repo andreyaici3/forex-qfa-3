@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS orchestrator_deployments;
+DROP TABLE IF EXISTS signal_executions;
+DROP TABLE IF EXISTS signal_tp_hits;
+DROP TABLE IF EXISTS signals;
+DROP TABLE IF EXISTS symbol_strategies;
+DROP TABLE IF EXISTS metatrader_bridges;
+DROP TABLE IF EXISTS metatrader_accounts;
+DROP TABLE IF EXISTS channel_subscriptions;
+DROP TABLE IF EXISTS subscription_codes;
+DROP TABLE IF EXISTS channels;
+DROP TABLE IF EXISTS users;

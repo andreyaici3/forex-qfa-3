@@ -114,11 +114,8 @@ export default function AdminPayments() {
     setError('');
     setSuccess('');
     try {
-      const res = await billingApi.adminApprove(payment.id);
-      const inviteMsg = res?.invite_link
-        ? ` Invite channel dibuat${res.invite_sent_dm ? ' dan dikirim via DM Telegram' : ''}.`
-        : ' Invite channel belum dibuat (cek konfigurasi bot/channel).';
-      setSuccess(`Pembayaran approved. Lisensi diperpanjang ${payment.months} bulan.${inviteMsg}`);
+      await billingApi.adminApprove(payment.id);
+      setSuccess(`Pembayaran approved. Lisensi akun diperpanjang ${payment.months} bulan.`);
       setDetail(null);
       await load();
     } catch (err) {

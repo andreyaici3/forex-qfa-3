@@ -1,5 +1,39 @@
 basePath: /
 definitions:
+  billing.Payment:
+    properties:
+      account_label:
+        type: string
+      admin_note:
+        type: string
+      amount:
+        type: number
+      created_at:
+        type: string
+      has_proof:
+        type: boolean
+      id:
+        type: string
+      months:
+        type: integer
+      mt5_account_id:
+        type: string
+      reviewed_at:
+        type: string
+      reviewed_by:
+        type: string
+      status:
+        type: string
+      user_email:
+        type: string
+      user_id:
+        type: string
+    type: object
+  billing.RejectRequest:
+    properties:
+      reason:
+        type: string
+    type: object
   handler.AssignRequest:
     properties:
       expires_at:
@@ -863,6 +897,91 @@ definitions:
       updated_at:
         type: string
     type: object
+  orchestrator.BridgeConfig:
+    properties:
+      api_key:
+        type: string
+      extra_env:
+        additionalProperties:
+          type: string
+        type: object
+      host:
+        type: string
+      mode:
+        type: string
+      notify:
+        $ref: '#/definitions/orchestrator.NotifyConfig'
+      port:
+        type: integer
+    type: object
+  orchestrator.CreateVPSRequest:
+    properties:
+      ip_address:
+        type: string
+      name:
+        type: string
+      vps_id:
+        type: string
+    type: object
+  orchestrator.InstallAccountRequest:
+    properties:
+      bridge_port:
+        type: integer
+      install_dir:
+        type: string
+      target_dir:
+        type: string
+      vps_id:
+        type: string
+    type: object
+  orchestrator.InstallRequest:
+    properties:
+      bridge:
+        $ref: '#/definitions/orchestrator.BridgeConfig'
+      callback_url:
+        type: string
+      idempotency_key:
+        type: string
+      install_dir:
+        type: string
+      mt5:
+        $ref: '#/definitions/orchestrator.MT5Config'
+      vps_id:
+        type: string
+    type: object
+  orchestrator.MT5Config:
+    properties:
+      login:
+        type: integer
+      password:
+        type: string
+      server:
+        type: string
+      target_dir:
+        type: string
+      terminal_path:
+        type: string
+    type: object
+  orchestrator.NotifyConfig:
+    properties:
+      enabled:
+        type: boolean
+      telegram_chat_id:
+        type: string
+      telegram_token:
+        type: string
+      webhook_secret:
+        type: string
+      webhook_url:
+        type: string
+    type: object
+  orchestrator.UploadEnvRequest:
+    properties:
+      install_dir:
+        type: string
+      mt5_account_id:
+        type: string
+    type: object
   response.Envelope:
     properties:
       data: {}
@@ -890,12 +1009,225 @@ definitions:
       signal:
         $ref: '#/definitions/model.Signal'
     type: object
+  trading.AccountSnapshot:
+    properties:
+      balance:
+        type: number
+      company:
+        type: string
+      currency:
+        type: string
+      equity:
+        type: number
+      floating_profit:
+        type: number
+      leverage:
+        type: integer
+      login:
+        type: integer
+      margin:
+        type: number
+      margin_free:
+        type: number
+      server:
+        type: string
+      trade_allowed:
+        type: boolean
+      trade_expert:
+        type: boolean
+    type: object
+  trading.GrowthSummary:
+    properties:
+      account_available:
+        type: boolean
+      balance:
+        type: number
+      equity:
+        type: number
+      equity_growth_amount:
+        type: number
+      equity_growth_percent:
+        type: number
+      estimated_initial_balance:
+        type: number
+      floating_profit:
+        type: number
+      growth_amount:
+        type: number
+      growth_percent:
+        type: number
+      open_running_profit:
+        type: number
+      realized_profit:
+        type: number
+    type: object
+  trading.HistoryItem:
+    properties:
+      account_id:
+        type: string
+      broker_symbol:
+        type: string
+      close_price:
+        type: number
+      close_reason:
+        type: string
+      closed_at:
+        type: string
+      created_at:
+        type: string
+      direction:
+        type: string
+      entry_mode:
+        type: string
+      id:
+        type: string
+      last_error:
+        type: string
+      net_profit:
+        type: number
+      open_price:
+        type: number
+      opened_at:
+        type: string
+      order_type:
+        type: string
+      position_ticket:
+        type: integer
+      profit:
+        type: number
+      profit_synced_at:
+        type: string
+      requested_price:
+        type: number
+      running_profit:
+        type: number
+      signal_close_reason:
+        type: string
+      signal_closed_at:
+        type: string
+      signal_created_at:
+        type: string
+      signal_hit_tp_count:
+        type: integer
+      signal_id:
+        type: string
+      signal_status:
+        type: string
+      signal_target_count:
+        type: integer
+      signal_total_pips:
+        type: number
+      sl:
+        type: number
+      status:
+        type: string
+      strategy_id:
+        type: string
+      symbol:
+        type: string
+      ticket:
+        type: integer
+      tp:
+        type: number
+      trailing_started:
+        type: boolean
+      updated_at:
+        type: string
+      volume:
+        type: number
+    type: object
+  trading.HistoryResponse:
+    properties:
+      account:
+        $ref: '#/definitions/trading.AccountSnapshot'
+      account_error:
+        type: string
+      checked_at:
+        type: string
+      growth:
+        $ref: '#/definitions/trading.GrowthSummary'
+      positions:
+        items:
+          $ref: '#/definitions/trading.HistoryItem'
+        type: array
+      summary:
+        $ref: '#/definitions/trading.HistorySummary'
+    type: object
+  trading.HistorySummary:
+    properties:
+      cancelled:
+        type: integer
+      closed:
+        type: integer
+      failed:
+        type: integer
+      losses:
+        type: integer
+      open:
+        type: integer
+      open_running_profit:
+        type: number
+      pending:
+        type: integer
+      realized_profit:
+        type: number
+      signal_tp_but_loss_count:
+        type: integer
+      signal_tp_closed_count:
+        type: integer
+      total:
+        type: integer
+      win_rate:
+        type: number
+      wins:
+        type: integer
+    type: object
+  trading.SyncResult:
+    properties:
+      reconciled_positions:
+        type: integer
+      synced_positions:
+        type: integer
+      unmatched_positions:
+        type: integer
+    type: object
 info:
   contact: {}
   description: API documentation for Forex QFA trading application.
   title: Forex QFA API
   version: "1.0"
 paths:
+  /api/v1/admin/audit-logs:
+    get:
+      parameters:
+      - description: Limit (default 100, max 500)
+        in: query
+        name: limit
+        type: integer
+      - description: admin|member|system
+        in: query
+        name: actor_type
+        type: string
+      - description: Action contains
+        in: query
+        name: action
+        type: string
+      - description: Entity type contains
+        in: query
+        name: entity_type
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List audit logs (admin)
+      tags:
+      - Audit Logs
   /api/v1/admin/bridges:
     get:
       description: List all bridges across accounts. Secrets are never included.
@@ -1070,6 +1402,994 @@ paths:
       summary: Grant or extend a MetaTrader account license
       tags:
       - MetaTrader Accounts
+  /api/v1/admin/mt5-accounts/{id}/positions:
+    get:
+      description: Admin view of execution history with signal TP progress and account
+        growth summary.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 100
+        description: Limit
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/trading.HistoryResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List execution and P&L history for any MT5 account
+      tags:
+      - Trading History
+  /api/v1/admin/orchestrator/artifacts/build:
+    post:
+      parameters:
+      - description: Force rebuild
+        in: query
+        name: force
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Trigger artifacts build
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/artifacts/manifest:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get artifacts manifest
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/installs:
+    get:
+      parameters:
+      - description: VPS ID
+        in: query
+        name: vps_id
+        type: string
+      - description: Status
+        in: query
+        name: status
+        type: string
+      - description: Kind
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List install jobs
+      tags:
+      - Orchestrator
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Install payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/orchestrator.InstallRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Create install job
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/installs/{job_id}:
+    get:
+      parameters:
+      - description: Job ID
+        in: path
+        name: job_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get install job
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/installs/{job_id}/env:
+    get:
+      parameters:
+      - description: Job ID
+        in: path
+        name: job_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get install job env
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/installs/{job_id}/events:
+    get:
+      parameters:
+      - description: Job ID
+        in: path
+        name: job_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get install job events
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/mt5-accounts/{account_id}/install:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: MT5 account ID
+        in: path
+        name: account_id
+        required: true
+        type: string
+      - description: Install account payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/orchestrator.InstallAccountRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Install MT5 bridge for an account on a VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/status:
+    get:
+      description: Returns orchestrator configuration and health status.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get orchestrator status
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List orchestrator VPS
+      tags:
+      - Orchestrator
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: VPS payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/orchestrator.CreateVPSRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Register orchestrator VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}:
+    delete:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Delete orchestrator VPS
+      tags:
+      - Orchestrator
+    get:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get orchestrator VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/agent-config:
+    get:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      - description: Install dir
+        in: query
+        name: install_dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get orchestrator VPS agent config
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/bridge:
+    delete:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      - description: Install dir
+        in: query
+        name: install_dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Remove bridge from an orchestrator VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/env:
+    get:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Get orchestrator VPS env
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/ports:
+    get:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      - description: MT5 account ID
+        in: query
+        name: mt5_account_id
+        type: string
+      - description: Reroll suggested port
+        in: query
+        name: reroll
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List used and suggested ports on an orchestrator VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/rotate-token:
+    post:
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Rotate orchestrator VPS agent token
+      tags:
+      - Orchestrator
+  /api/v1/admin/orchestrator/vps/{vps_id}/upload-env:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: VPS ID
+        in: path
+        name: vps_id
+        required: true
+        type: string
+      - description: Upload env payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/orchestrator.UploadEnvRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "502":
+          description: Bad Gateway
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Upload bridge env to orchestrator VPS
+      tags:
+      - Orchestrator
+  /api/v1/admin/payments:
+    get:
+      parameters:
+      - description: pending|approved|rejected
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    items:
+                      $ref: '#/definitions/billing.Payment'
+                    type: array
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List payment requests (admin)
+      tags:
+      - Billing
+  /api/v1/admin/payments/{id}:
+    get:
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    $ref: '#/definitions/billing.Payment'
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Get payment request detail (admin)
+      tags:
+      - Billing
+  /api/v1/admin/payments/{id}/approve:
+    post:
+      description: Approve pembayaran dan perpanjang lisensi akun MT5. Tidak membuat
+        invite channel.
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    $ref: '#/definitions/billing.Payment'
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Approve a payment request
+      tags:
+      - Billing
+  /api/v1/admin/payments/{id}/proof:
+    get:
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: Download payment proof (admin)
+      tags:
+      - Billing
+  /api/v1/admin/payments/{id}/reject:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Reject reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/billing.RejectRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    $ref: '#/definitions/billing.Payment'
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Reject a payment request
+      tags:
+      - Billing
+  /api/v1/admin/runtime:
+    get:
+      description: Process memory, Go runtime, goroutine groups, PostgreSQL pool and
+        execution worker statistics.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Runtime statistics (admin)
+      tags:
+      - Runtime
   /api/v1/admin/signals:
     get:
       description: List signal history with optional filters. Admin only.
@@ -1747,6 +3067,30 @@ paths:
       summary: Assign a channel to a member
       tags:
       - Subscriptions
+  /api/v1/me/license-summary:
+    get:
+      description: Returns license status counts and per-account license details for
+        billing page.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: License summary for the authenticated member
+      tags:
+      - MetaTrader Accounts
   /api/v1/me/mt5-accounts/{id}/bridge-account:
     get:
       description: Verify ownership, call bridge GET /account/info, and return masked
@@ -1823,6 +3167,212 @@ paths:
       summary: Check the bridge health for the member's account
       tags:
       - MetaTrader Bridges
+  /api/v1/me/mt5-accounts/{id}/bridge-reconcile:
+    post:
+      description: Alias of /positions/reconcile. Sync active orders/positions and
+        fill missing realized P&L for closed executions from the MT5 bridge.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/trading.SyncResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Reconcile member account positions with bridge (alias)
+      tags:
+      - Trading History
+  /api/v1/me/mt5-accounts/{id}/positions:
+    get:
+      description: Returns signal execution history joined with signal TP progress,
+        realized P&L, account balance/equity from bridge, and estimated growth summary.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 100
+        description: Limit
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/trading.HistoryResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: List execution and P&L history for a member MT5 account
+      tags:
+      - Trading History
+  /api/v1/me/mt5-accounts/{id}/positions/reconcile:
+    post:
+      description: Sync active orders/positions and fill missing realized P&L for
+        closed executions from the MT5 bridge.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/trading.SyncResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Reconcile member account positions with bridge
+      tags:
+      - Trading History
+  /api/v1/me/payments:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    items:
+                      $ref: '#/definitions/billing.Payment'
+                    type: array
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List my payment requests
+      tags:
+      - Billing
+    post:
+      consumes:
+      - multipart/form-data
+      description: Member mengirim permintaan perpanjangan lisensi akun MT5 dengan
+        bukti bayar opsional. Tidak ada invite channel.
+      parameters:
+      - description: MT5 account ID
+        in: formData
+        name: mt5_account_id
+        required: true
+        type: string
+      - description: Duration in months
+        in: formData
+        name: months
+        required: true
+        type: integer
+      - description: Payment amount
+        in: formData
+        name: amount
+        required: true
+        type: number
+      - description: Payment proof (png/jpeg/webp/pdf, max 5MB)
+        in: formData
+        name: proof
+        type: file
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Envelope'
+            - properties:
+                data:
+                  additionalProperties:
+                    $ref: '#/definitions/billing.Payment'
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Create a license payment request
+      tags:
+      - Billing
   /api/v1/me/signals:
     get:
       description: List recorded signals visible to the authenticated member. Subscription
@@ -2932,6 +4482,19 @@ paths:
       summary: Redeem a subscription code
       tags:
       - Subscriptions
+  /health:
+    get:
+      description: Returns HTTP 200 when the API process is alive.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      summary: Health check
+      tags:
+      - System
 securityDefinitions:
   BearerAuth:
     description: Send as "Bearer <token>". Swagger UI sends this value verbatim, so

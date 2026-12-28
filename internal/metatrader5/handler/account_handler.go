@@ -193,6 +193,64 @@ func (h *AccountHandler) List(c *gin.Context) {
 	response.Success(c, http.StatusOK, "MetaTrader accounts retrieved successfully", views)
 }
 
+// LicenseSummary godoc
+// @Summary License summary for the authenticated member
+// @Description Returns license status counts and per-account license details for billing page.
+// @Tags MetaTrader Accounts
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/me/license-summary [get]
+func (h *AccountHandler) LicenseSummary(c *gin.Context) {
+	userID, ok := currentUserID(c)
+	if !ok {
+		return
+	}
+	accounts, err := h.accountService.List(c.Request.Context(), userID)
+	if err != nil {
+		h.handleAccountError(c, err)
+		return
+	}
+	now := time.Now()
+	items := make([]gin.H, 0, len(accounts))
+	activeCount, expiredCount, inactiveCount := 0, 0, 0
+	for _, account := range accounts {
+		status := "inactive"
+		if account.ExpiresAt != nil {
+			if account.ExpiresAt.After(now) {
+				status = "active"
+				activeCount++
+			} else {
+				status = "expired"
+				expiredCount++
+			}
+		} else {
+			inactiveCount++
+		}
+		items = append(items, gin.H{
+			"id":                 account.ID,
+			"name":               account.Name,
+			"label":              account.Name,
+			"login":              account.Login,
+			"currency":           account.Currency,
+			"status":             status,
+			"is_active":          status == "active",
+			"license_expires_at": account.ExpiresAt,
+			"expires_at":         account.ExpiresAt,
+		})
+	}
+	response.Success(c, http.StatusOK, "license summary retrieved successfully", gin.H{
+		"is_subscriber_active": activeCount > 0,
+		"total_accounts":       len(accounts),
+		"active_accounts":      activeCount,
+		"expired_accounts":     expiredCount,
+		"inactive_accounts":    inactiveCount,
+		"accounts":             items,
+	})
+}
+
 // ListAdmin godoc
 // @Summary List all MetaTrader accounts (admin)
 // @Description List all MetaTrader accounts across members for admin management. Passwords and bridge secrets are never included.

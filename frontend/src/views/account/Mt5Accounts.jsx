@@ -64,7 +64,7 @@ const emptyStrategyForm = () => ({
   direction: 'both',
   lot: '0.10',
   entry_mode: 'market',
-  entry_price_ref: '',
+  entry_price_ref: 'zone_low',
   max_slippage_points: '',
   enabled: true,
   exit_mode: 'tp_sl',
@@ -128,7 +128,7 @@ function strategyToForm(strategy) {
     direction: strategy.direction || 'both',
     lot: optionalNumberString(strategy.lot, '0.10'),
     entry_mode: strategy.entry_mode || 'market',
-    entry_price_ref: strategy.entry_price_ref || '',
+    entry_price_ref: strategy.entry_price_ref || (strategy.entry_mode === 'pending' ? 'zone_low' : ''),
     max_slippage_points: optionalNumberString(strategy.max_slippage_points),
     enabled: Boolean(strategy.enabled),
     exit_mode: strategy.exit_mode || 'tp_sl',
@@ -149,8 +149,8 @@ function strategyToForm(strategy) {
 }
 
 const entryPriceRefLabels = {
-  zone_low: 'Zona Bawah (Low)',
-  zone_high: 'Zona Atas (High)',
+  zone_low: 'Harga Terbaik (auto: Buy Low / Sell High)',
+  zone_high: 'Harga Sisi Berlawanan (Buy High / Sell Low)',
   zone_mid: 'Tengah Zona (Mid)'
 };
 
@@ -551,30 +551,30 @@ export default function Mt5Accounts() {
         payload.trail_be_target = beTarget;
         payload.trail_be_offset = beOffset;
       }
-    } else {
-      if (stratForm.tp_mode) {
-        const tpValue = Number(stratForm.tp_value);
-        if (!Number.isFinite(tpValue) || tpValue <= 0) {
-          setStratFormError('TP value harus lebih besar dari 0');
-          return;
-        }
-        if (stratForm.tp_mode === 'index_tp' && (!Number.isInteger(tpValue) || tpValue < 1)) {
-          setStratFormError('TP index harus bilangan bulat minimal 1');
-          return;
-        }
-        payload.tp_mode = stratForm.tp_mode;
-        payload.tp_value = tpValue;
-      }
+    }
 
-      if (stratForm.sl_mode) {
-        const slValue = Number(stratForm.sl_value);
-        if (!Number.isFinite(slValue) || slValue <= 0) {
-          setStratFormError('SL value harus lebih besar dari 0');
-          return;
-        }
-        payload.sl_mode = stratForm.sl_mode;
-        payload.sl_value = slValue;
+    if (stratForm.tp_mode) {
+      const tpValue = Number(stratForm.tp_value);
+      if (!Number.isFinite(tpValue) || tpValue <= 0) {
+        setStratFormError('TP value harus lebih besar dari 0');
+        return;
       }
+      if (stratForm.tp_mode === 'index_tp' && (!Number.isInteger(tpValue) || tpValue < 1)) {
+        setStratFormError('TP index harus bilangan bulat minimal 1');
+        return;
+      }
+      payload.tp_mode = stratForm.tp_mode;
+      payload.tp_value = tpValue;
+    }
+
+    if (stratForm.sl_mode) {
+      const slValue = Number(stratForm.sl_value);
+      if (!Number.isFinite(slValue) || slValue <= 0) {
+        setStratFormError('SL value harus lebih besar dari 0');
+        return;
+      }
+      payload.sl_mode = stratForm.sl_mode;
+      payload.sl_value = slValue;
     }
 
     setStratSaving(true);
@@ -1078,7 +1078,17 @@ export default function Mt5Accounts() {
                       labelId="strategy-entry-mode-label"
                       label="Mode Entry"
                       value={stratForm.entry_mode}
-                      onChange={(e) => setStratField('entry_mode', e.target.value)}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        setStratForm((prev) => ({
+                          ...prev,
+                          entry_mode: mode,
+                          entry_price_ref:
+                            mode === 'pending' && !['zone_low', 'zone_high', 'zone_mid'].includes(prev.entry_price_ref)
+                              ? 'zone_low'
+                              : prev.entry_price_ref
+                        }));
+                      }}
                     >
                       <MenuItem value="market">Market Order</MenuItem>
                       <MenuItem value="pending">Pending Order (Limit)</MenuItem>
@@ -1095,11 +1105,8 @@ export default function Mt5Accounts() {
                         value={stratForm.entry_price_ref}
                         onChange={(e) => setStratField('entry_price_ref', e.target.value)}
                       >
-                        <MenuItem value="" disabled>
-                          Pilih harga zona
-                        </MenuItem>
-                        <MenuItem value="zone_low">Zona Bawah (Low)</MenuItem>
-                        <MenuItem value="zone_high">Zona Atas (High)</MenuItem>
+                        <MenuItem value="zone_low">Harga Terbaik (Buy = Low, Sell = High)</MenuItem>
+                        <MenuItem value="zone_high">Harga Sisi Berlawanan (Buy = High, Sell = Low)</MenuItem>
                         <MenuItem value="zone_mid">Tengah Zona (Mid)</MenuItem>
                       </Select>
                     </FormControl>
@@ -1120,7 +1127,7 @@ export default function Mt5Accounts() {
                 <Grid size={{ xs: 12 }}>
                   <Alert severity="info">
                     {stratForm.entry_mode === 'pending'
-                      ? 'Pending order = limit order di harga zona yang dipilih. Fill terjadi di harga diminta atau lebih baik; risiko utama adalah order tidak tereksekusi jika harga tidak menyentuh zona. Slippage market tidak berlaku.'
+                      ? 'Pending order = limit order di harga zona. Harga Terbaik otomatis memilih Low untuk BUY_LIMIT dan High untuk SELL_LIMIT. Fill terjadi di harga diminta atau lebih baik; risiko utama adalah order tidak tereksekusi jika harga tidak menyentuh zona. Slippage market tidak berlaku.'
                       : 'Market order = eksekusi di harga pasar. Slippage dibatasi Max Slippage (deviation points); jika harga bergeser lebih dari batas order bisa ditolak/gagal, jika masih dalam batas TP/SL dihitung dari harga fill aktual sehingga bisa menggeser risk/reward.'}
                   </Alert>
                 </Grid>
@@ -1246,8 +1253,15 @@ export default function Mt5Accounts() {
                       </>
                     )}
                   </>
-                ) : (
-                  <>
+                ) : null}
+                <>
+                    <Grid size={{ xs: 12 }}>
+                      <Alert severity={stratForm.exit_mode === 'trailing' ? 'warning' : 'info'}>
+                        {stratForm.exit_mode === 'trailing'
+                          ? 'TP/SL di bawah ini opsional sebagai SL/TP awal. Trail mode step membutuhkan SL awal; BEP membiarkan SL awal sampai target BE.'
+                          : 'TP/SL opsional. Kosongkan jika ingin tanpa TP atau tanpa SL.'}
+                      </Alert>
+                    </Grid>
                     <Grid size={{ xs: 6, sm: 4 }}>
                       <FormControl fullWidth>
                         <InputLabel id="strategy-tp-mode-label">TP Mode</InputLabel>
@@ -1303,8 +1317,7 @@ export default function Mt5Accounts() {
                         slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
                       />
                     </Grid>
-                  </>
-                )}
+                </>
               </Grid>
               <FormControlLabel
                 control={

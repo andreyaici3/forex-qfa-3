@@ -285,14 +285,9 @@ export const signalApi = {
   memberDetail: (id) => apiRequest(`/me/signals/${id}`)
 };
 
-export const telegramApi = {
-  status: () => apiRequest('/admin/telegram/status')
-};
-
 export const billingApi = {
   create: (formData) => apiRequest('/me/payments', { method: 'POST', body: formData }),
   listMine: () => apiRequest('/me/payments'),
-  inviteInfo: () => apiRequest('/me/invite'),
   adminList: (params) => apiRequest(`/admin/payments${qs(params)}`),
   adminGet: (id) => apiRequest(`/admin/payments/${id}`),
   adminApprove: (id) => apiRequest(`/admin/payments/${id}/approve`, { method: 'POST' }),
@@ -301,7 +296,8 @@ export const billingApi = {
 };
 
 export const positionsApi = {
-  byAccount: (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/positions`)
+  byAccount: (accountId, params) => apiRequest(`/me/mt5-accounts/${accountId}/positions${qs(params)}`),
+  reconcile: (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/positions/reconcile`, { method: 'POST' })
 };
 
 export const bridgeApi = {
@@ -351,15 +347,10 @@ export const orchestratorApi = {
 };
 
 export const adminPositionsApi = {
-  list: (params) => apiRequest(`/admin/positions${qs(params)}`)
+  list: (params) => apiRequest(`/admin/positions${qs(params)}`),
+  byAccount: (accountId, params) => apiRequest(`/admin/mt5-accounts/${accountId}/positions${qs(params)}`)
 };
 
 bridgeApi.memberHealth = (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/bridge-health`);
 bridgeApi.memberAccount = (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/bridge-account`);
 
-positionsApi.logs = (accountId, positionId) => apiRequest(`/me/mt5-accounts/${accountId}/positions/${positionId}/logs`);
-positionsApi.reconcile = (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/bridge-reconcile`, { method: 'POST' });
-positionsApi.reconcilePosition = (accountId, positionId) =>
-  apiRequest(`/me/mt5-accounts/${accountId}/positions/${positionId}/reconcile`, { method: 'POST' });
-adminPositionsApi.logs = (positionId) => apiRequest(`/admin/positions/${positionId}/logs`);
-adminPositionsApi.reconcilePosition = (positionId) => apiRequest(`/admin/positions/${positionId}/reconcile`, { method: 'POST' });

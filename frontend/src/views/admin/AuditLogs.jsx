@@ -29,7 +29,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import MainCard from 'ui-component/cards/MainCard';
 import { auditApi } from 'api/client';
 
-const actorColors = { admin: 'primary', member: 'info', system: 'default', telegram_admin: 'secondary' };
+const actorColors = { admin: 'primary', member: 'info', system: 'default' };
 
 function formatDate(v) {
   return v ? new Date(v).toLocaleString('id-ID') : '-';
@@ -86,7 +86,6 @@ export default function AuditLogs() {
                   <MenuItem value="all">Semua actor</MenuItem>
                   <MenuItem value="admin">Admin</MenuItem>
                   <MenuItem value="member">Member</MenuItem>
-                  <MenuItem value="telegram_admin">Telegram Admin</MenuItem>
                   <MenuItem value="system">System</MenuItem>
                 </Select>
               </FormControl>

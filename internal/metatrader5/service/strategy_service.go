@@ -273,24 +273,8 @@ func buildStrategy(input StrategyInput) (*model.Strategy, error) {
 		OppositeClose:     input.OppositeClose,
 	}
 
-	if exitMode == model.ExitModeTrailing {
-		cfg, err := validateTrailing(input)
-		if err != nil {
-			return nil, err
-		}
-
-		strategy.TrailMode = &cfg.mode
-		strategy.TrailUnit = &cfg.unit
-		strategy.TrailDistance = cfg.distance
-		strategy.TrailStep = cfg.step
-		strategy.TrailActivation = cfg.activation
-		strategy.TrailFloor = cfg.floor
-		strategy.TrailBETarget = cfg.beTarget
-		strategy.TrailBEOffset = cfg.beOffset
-
-		return strategy, nil
-	}
-
+	// TP/SL are valid for both exit modes: in trailing mode they act as
+	// optional initial TP/SL (required by bridge trail_mode=step/bep).
 	tpMode, err := validateTP(input.TPMode, input.TPValue)
 	if err != nil {
 		return nil, err
@@ -305,6 +289,22 @@ func buildStrategy(input StrategyInput) (*model.Strategy, error) {
 	strategy.TPValue = input.TPValue
 	strategy.SLMode = slMode
 	strategy.SLValue = input.SLValue
+
+	if exitMode == model.ExitModeTrailing {
+		cfg, err := validateTrailing(input)
+		if err != nil {
+			return nil, err
+		}
+
+		strategy.TrailMode = &cfg.mode
+		strategy.TrailUnit = &cfg.unit
+		strategy.TrailDistance = cfg.distance
+		strategy.TrailStep = cfg.step
+		strategy.TrailActivation = cfg.activation
+		strategy.TrailFloor = cfg.floor
+		strategy.TrailBETarget = cfg.beTarget
+		strategy.TrailBEOffset = cfg.beOffset
+	}
 
 	return strategy, nil
 }

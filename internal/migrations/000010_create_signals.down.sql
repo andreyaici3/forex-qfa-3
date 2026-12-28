@@ -1,2 +1,0 @@
-DROP TABLE IF EXISTS signal_tp_hits;
-DROP TABLE IF EXISTS signals;

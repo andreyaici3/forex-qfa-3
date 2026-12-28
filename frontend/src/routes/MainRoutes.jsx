@@ -10,9 +10,6 @@ const DashboardHome = Loadable(() => import('views/dashboard/Home'));
 const ProfilePage = Loadable(() => import('views/account/Profile'));
 const Mt5AccountsPage = Loadable(() => import('views/account/Mt5Accounts'));
 const AdminMt5AccountsPage = Loadable(() => import('views/admin/Mt5Accounts'));
-const AdminSignalsPage = Loadable(() => import('views/admin/Signals'));
-const AdminSignalDetailPage = Loadable(() => import('views/admin/SignalDetail'));
-const AdminTelegramPage = Loadable(() => import('views/admin/TelegramStatus'));
 const AdminPaymentsPage = Loadable(() => import('views/admin/Payments'));
 const AdminBridgePage = Loadable(() => import('views/admin/Bridge'));
 const AdminAuditPage = Loadable(() => import('views/admin/AuditLogs'));
@@ -20,6 +17,7 @@ const AdminRuntimePage = Loadable(() => import('views/admin/Runtime'));
 const MemberSignalsPage = Loadable(() => import('views/account/Signals'));
 const MemberPositionsPage = Loadable(() => import('views/account/Positions'));
 const BillingPage = Loadable(() => import('views/account/Billing'));
+const PanduanPage = Loadable(() => import('views/panduan/Panduan'));
 
 // ==============================|| MAIN ROUTING ||============================== //
 
@@ -60,34 +58,14 @@ const MainRoutes = {
       element: <BillingPage />
     },
     {
+      path: 'panduan',
+      element: <PanduanPage />
+    },
+    {
       path: 'admin/mt5-accounts',
       element: (
         <RequireAdmin>
           <AdminMt5AccountsPage />
-        </RequireAdmin>
-      )
-    },
-    {
-      path: 'admin/signals',
-      element: (
-        <RequireAdmin>
-          <AdminSignalsPage />
-        </RequireAdmin>
-      )
-    },
-    {
-      path: 'admin/signals/:id',
-      element: (
-        <RequireAdmin>
-          <AdminSignalDetailPage />
-        </RequireAdmin>
-      )
-    },
-    {
-      path: 'admin/telegram',
-      element: (
-        <RequireAdmin>
-          <AdminTelegramPage />
         </RequireAdmin>
       )
     },

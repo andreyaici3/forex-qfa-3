@@ -1,7 +1,5 @@
 import {
   IconShieldCheck,
-  IconChartCandle,
-  IconBrandTelegram,
   IconReceipt,
   IconPlugConnected,
   IconFileSearch,
@@ -23,14 +21,6 @@ const admin = {
       breadcrumbs: false
     },
     {
-      id: 'admin-signals',
-      title: 'Signal',
-      type: 'item',
-      url: '/admin/signals',
-      icon: IconChartCandle,
-      breadcrumbs: false
-    },
-    {
       id: 'admin-payments',
       title: 'Pembayaran',
       type: 'item',
@@ -44,14 +34,6 @@ const admin = {
       type: 'item',
       url: '/admin/bridge',
       icon: IconPlugConnected,
-      breadcrumbs: false
-    },
-    {
-      id: 'admin-telegram',
-      title: 'Telegram',
-      type: 'item',
-      url: '/admin/telegram',
-      icon: IconBrandTelegram,
       breadcrumbs: false
     },
     {

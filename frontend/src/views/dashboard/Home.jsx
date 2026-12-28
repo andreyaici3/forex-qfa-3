@@ -31,9 +31,14 @@ export default function Home() {
         <MainCard
           title="Panduan Strategy per Symbol"
           secondary={
-            <Button size="small" variant="contained" component={Link} to="/account/mt5">
-              Buka Akun MT5
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button size="small" variant="outlined" component={Link} to="/panduan">
+                Panduan Lengkap
+              </Button>
+              <Button size="small" variant="contained" component={Link} to="/account/mt5">
+                Buka Akun MT5
+              </Button>
+            </Stack>
           }
         >
           <Stack spacing={2}>

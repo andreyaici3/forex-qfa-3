@@ -1,11 +1,12 @@
-import { IconUser, IconWallet, IconChartCandle, IconHistory, IconReceipt } from '@tabler/icons-react';
+import { IconUser, IconWallet, IconChartCandle, IconHistory, IconReceipt, IconBook } from '@tabler/icons-react';
 
 const icons = {
   IconUser,
   IconWallet,
   IconChartCandle,
   IconHistory,
-  IconReceipt
+  IconReceipt,
+  IconBook
 };
 
 const account = {
@@ -43,6 +44,14 @@ const account = {
       type: 'item',
       url: '/account/positions',
       icon: icons.IconHistory,
+      breadcrumbs: false
+    },
+    {
+      id: 'panduan',
+      title: 'Panduan',
+      type: 'item',
+      url: '/panduan',
+      icon: icons.IconBook,
       breadcrumbs: false
     },
     {

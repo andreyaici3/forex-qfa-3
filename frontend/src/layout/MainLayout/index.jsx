@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 
 // material-ui
@@ -13,7 +13,7 @@ import Footer from './Footer';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import MainContentStyled from './MainContentStyled';
-import Customization from '../Customization';
+const Customization = lazy(() => import('../Customization'));
 import Loader from 'ui-component/Loader';
 import Breadcrumbs from 'ui-component/extended/Breadcrumbs';
 
@@ -65,7 +65,9 @@ export default function MainLayout() {
           <Footer />
         </Box>
       </MainContentStyled>
-      <Customization />
+      <Suspense fallback={null}>
+        <Customization />
+      </Suspense>
     </Box>
   );
 }

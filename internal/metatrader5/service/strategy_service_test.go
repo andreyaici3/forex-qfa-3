@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
@@ -89,6 +90,20 @@ func (r *mockStrategyRepository) Update(
 	r.strategies[strategy.ID] = &copied
 
 	return nil
+}
+
+func (r *mockStrategyRepository) FindEligibleBySymbol(ctx context.Context, symbol string) ([]*model.Strategy, error) {
+	result := make([]*model.Strategy, 0)
+	for _, st := range r.strategies {
+		if strings.EqualFold(st.Symbol, symbol) {
+			result = append(result, st)
+		}
+	}
+	return result, nil
+}
+
+func (r *mockStrategyRepository) FindByIDUnscoped(ctx context.Context, id uuid.UUID) (*model.Strategy, error) {
+	return r.strategies[id], nil
 }
 
 func (r *mockStrategyRepository) Delete(

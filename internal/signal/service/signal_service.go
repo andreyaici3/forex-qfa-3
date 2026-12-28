@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,12 +47,31 @@ type IngestResult struct {
 	Hit            *model.SignalTPHit `json:"hit,omitempty"`
 }
 
+type ExecutionHook interface {
+	OnSignalEntry(ctx context.Context, signal *model.Signal, previous *model.Signal, action string) error
+	OnSignalTPHit(ctx context.Context, signal *model.Signal, hit *model.SignalTPHit) error
+}
+
 type SignalService struct {
 	signalRepository repository.SignalRepository
+	executionHook    ExecutionHook
 }
 
 func NewSignalService(signalRepository repository.SignalRepository) *SignalService {
 	return &SignalService{signalRepository: signalRepository}
+}
+
+func (s *SignalService) SetExecutionHook(hook ExecutionHook) {
+	s.executionHook = hook
+}
+
+func (s *SignalService) notifyEntry(ctx context.Context, signal *model.Signal, previous *model.Signal, action string) {
+	if s.executionHook == nil || signal == nil {
+		return
+	}
+	if err := s.executionHook.OnSignalEntry(ctx, signal, previous, action); err != nil {
+		slog.Default().Warn("signal entry execution hook failed", "signal_id", signal.ID, "error", err)
+	}
 }
 
 func (s *SignalService) Ingest(
@@ -128,6 +148,7 @@ func (s *SignalService) ingestEntry(
 			return nil, fmt.Errorf("update active signal: %w", err)
 		}
 
+		s.notifyEntry(ctx, active, nil, "entry_updated")
 		return &IngestResult{
 			Action: "entry_updated",
 			Signal: active,
@@ -165,6 +186,7 @@ func (s *SignalService) ingestEntry(
 			return nil, fmt.Errorf("close previous signal and create new entry: %w", err)
 		}
 
+		s.notifyEntry(ctx, next, previous, "opposite_closed_and_entry_created")
 		return &IngestResult{
 			Action:         "opposite_closed_and_entry_created",
 			Signal:         next,
@@ -176,6 +198,7 @@ func (s *SignalService) ingestEntry(
 		return nil, fmt.Errorf("create signal entry: %w", err)
 	}
 
+	s.notifyEntry(ctx, next, nil, "entry_created")
 	return &IngestResult{
 		Action: "entry_created",
 		Signal: next,
@@ -260,6 +283,11 @@ func (s *SignalService) ingestTPHit(
 	action := "tp_hit_recorded"
 	if duplicate {
 		action = "tp_hit_duplicate"
+	}
+	if !duplicate && s.executionHook != nil {
+		if herr := s.executionHook.OnSignalTPHit(ctx, updated, hit); herr != nil {
+			slog.Default().Warn("signal tp hit execution hook failed", "signal_id", updated.ID, "error", herr)
+		}
 	}
 
 	return &IngestResult{

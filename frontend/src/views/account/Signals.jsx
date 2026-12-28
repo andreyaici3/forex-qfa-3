@@ -180,7 +180,9 @@ export default function MemberSignals() {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(() => load(true), 5000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) load(true);
+    }, 5000);
     return () => window.clearInterval(timer);
   }, [load]);
 

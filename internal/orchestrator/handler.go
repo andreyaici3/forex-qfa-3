@@ -31,6 +31,24 @@ type BridgeProvider interface {
 	RenderEnv(ctx context.Context, accountID uuid.UUID) (string, error)
 }
 
+type CreateVPSRequest struct {
+	VPSID     string `json:"vps_id"`
+	Name      string `json:"name"`
+	IPAddress string `json:"ip_address"`
+}
+
+type UploadEnvRequest struct {
+	MT5AccountID string `json:"mt5_account_id"`
+	InstallDir   string `json:"install_dir"`
+}
+
+type InstallAccountRequest struct {
+	VPSID      string `json:"vps_id"`
+	BridgePort int    `json:"bridge_port"`
+	TargetDir  string `json:"target_dir"`
+	InstallDir string `json:"install_dir"`
+}
+
 type Handler struct {
 	client   *Client
 	db       *pgxpool.Pool
@@ -109,6 +127,16 @@ func decodeBody(c *gin.Context, dst any) error {
 	return json.Unmarshal(raw, dst)
 }
 
+// handleStatus godoc
+// @Summary Get orchestrator status
+// @Description Returns orchestrator configuration and health status.
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/status [get]
 func (h *Handler) handleStatus(c *gin.Context) {
 	baseURL := ""
 	if h.client != nil {
@@ -132,6 +160,17 @@ func (h *Handler) handleStatus(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Orchestrator status retrieved successfully", data)
 }
 
+// handleListVPS godoc
+// @Summary List orchestrator VPS
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps [get]
 func (h *Handler) handleListVPS(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -147,6 +186,19 @@ func (h *Handler) handleListVPS(c *gin.Context) {
 	response.Success(c, http.StatusOK, "VPS list retrieved successfully", gin.H{"vps": list})
 }
 
+// handleGetVPS godoc
+// @Summary Get orchestrator VPS
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id} [get]
 func (h *Handler) handleGetVPS(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -164,15 +216,25 @@ func (h *Handler) handleGetVPS(c *gin.Context) {
 	response.Success(c, http.StatusOK, "VPS retrieved successfully", gin.H{"vps": vps})
 }
 
+// handleCreateVPS godoc
+// @Summary Register orchestrator VPS
+// @Tags Orchestrator
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body CreateVPSRequest true "VPS payload"
+// @Success 201 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps [post]
 func (h *Handler) handleCreateVPS(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
 	}
-	var req struct {
-		VPSID     string `json:"vps_id"`
-		Name      string `json:"name"`
-		IPAddress string `json:"ip_address"`
-	}
+	var req CreateVPSRequest
 	if err := decodeBody(c, &req); err != nil {
 		response.BadRequest(c, "request tidak valid")
 		return
@@ -185,6 +247,19 @@ func (h *Handler) handleCreateVPS(c *gin.Context) {
 	response.Success(c, http.StatusCreated, "VPS registered successfully", gin.H{"vps": res})
 }
 
+// handleDeleteVPS godoc
+// @Summary Delete orchestrator VPS
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id} [delete]
 func (h *Handler) handleDeleteVPS(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -202,6 +277,20 @@ func (h *Handler) handleDeleteVPS(c *gin.Context) {
 	response.Success(c, http.StatusOK, "VPS deleted successfully", gin.H{"result": res})
 }
 
+// handleDeleteVPSBridge godoc
+// @Summary Remove bridge from an orchestrator VPS
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Param install_dir query string false "Install dir"
+// @Success 202 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/bridge [delete]
 func (h *Handler) handleDeleteVPSBridge(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -219,6 +308,19 @@ func (h *Handler) handleDeleteVPSBridge(c *gin.Context) {
 	response.Success(c, http.StatusAccepted, "Bridge removal queued successfully", gin.H{"result": res})
 }
 
+// handleGetVPSEnv godoc
+// @Summary Get orchestrator VPS env
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/env [get]
 func (h *Handler) handleGetVPSEnv(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -236,6 +338,20 @@ func (h *Handler) handleGetVPSEnv(c *gin.Context) {
 	response.Success(c, http.StatusOK, "VPS env retrieved successfully", gin.H{"env": res})
 }
 
+// handleAgentConfig godoc
+// @Summary Get orchestrator VPS agent config
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Param install_dir query string false "Install dir"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/agent-config [get]
 func (h *Handler) handleAgentConfig(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -259,6 +375,19 @@ func (h *Handler) handleAgentConfig(c *gin.Context) {
 	})
 }
 
+// handleRotateToken godoc
+// @Summary Rotate orchestrator VPS agent token
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/rotate-token [post]
 func (h *Handler) handleRotateToken(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -276,6 +405,23 @@ func (h *Handler) handleRotateToken(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Agent token rotated successfully", gin.H{"token": res})
 }
 
+// handleUploadEnv godoc
+// @Summary Upload bridge env to orchestrator VPS
+// @Tags Orchestrator
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Param request body UploadEnvRequest true "Upload env payload"
+// @Success 202 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/upload-env [post]
 func (h *Handler) handleUploadEnv(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -289,10 +435,7 @@ func (h *Handler) handleUploadEnv(c *gin.Context) {
 		response.Error(c, http.StatusServiceUnavailable, "service bridge tidak tersedia")
 		return
 	}
-	var req struct {
-		MT5AccountID string `json:"mt5_account_id"`
-		InstallDir   string `json:"install_dir"`
-	}
+	var req UploadEnvRequest
 	if err := decodeBody(c, &req); err != nil {
 		response.BadRequest(c, "request tidak valid")
 		return
@@ -347,6 +490,20 @@ func (h *Handler) handleUploadEnv(c *gin.Context) {
 	response.Success(c, http.StatusAccepted, "Bridge env uploaded successfully", gin.H{"result": res})
 }
 
+// handleCreateInstall godoc
+// @Summary Create install job
+// @Tags Orchestrator
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param request body InstallRequest true "Install payload"
+// @Success 202 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/installs [post]
 func (h *Handler) handleCreateInstall(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -383,6 +540,20 @@ func (h *Handler) handleCreateInstall(c *gin.Context) {
 	response.Success(c, http.StatusAccepted, "Install job created successfully", gin.H{"job": res, "job_id": jobID})
 }
 
+// handleListInstalls godoc
+// @Summary List install jobs
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id query string false "VPS ID"
+// @Param status query string false "Status"
+// @Param kind query string false "Kind"
+// @Success 200 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/installs [get]
 func (h *Handler) handleListInstalls(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -403,6 +574,19 @@ func (h *Handler) handleListInstalls(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Install list retrieved successfully", gin.H{"installs": list})
 }
 
+// handleGetInstall godoc
+// @Summary Get install job
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param job_id path string true "Job ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/installs/{job_id} [get]
 func (h *Handler) handleGetInstall(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -423,6 +607,19 @@ func (h *Handler) handleGetInstall(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Install job retrieved successfully", gin.H{"job": res})
 }
 
+// handleGetInstallEvents godoc
+// @Summary Get install job events
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param job_id path string true "Job ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/installs/{job_id}/events [get]
 func (h *Handler) handleGetInstallEvents(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -440,6 +637,19 @@ func (h *Handler) handleGetInstallEvents(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Install events retrieved successfully", gin.H{"events": res})
 }
 
+// handleGetInstallEnv godoc
+// @Summary Get install job env
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param job_id path string true "Job ID"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/installs/{job_id}/env [get]
 func (h *Handler) handleGetInstallEnv(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -457,6 +667,20 @@ func (h *Handler) handleGetInstallEnv(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Install env retrieved successfully", gin.H{"env": res})
 }
 
+// handleVPSPorts godoc
+// @Summary List used and suggested ports on an orchestrator VPS
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param vps_id path string true "VPS ID"
+// @Param mt5_account_id query string false "MT5 account ID"
+// @Param reroll query bool false "Reroll suggested port"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/vps/{vps_id}/ports [get]
 func (h *Handler) handleVPSPorts(c *gin.Context) {
 	vpsID := strings.TrimSpace(c.Param("vps_id"))
 	if vpsID == "" {
@@ -506,6 +730,24 @@ func (h *Handler) handleVPSPorts(c *gin.Context) {
 	response.Success(c, http.StatusOK, "VPS ports retrieved successfully", data)
 }
 
+// handleInstallAccount godoc
+// @Summary Install MT5 bridge for an account on a VPS
+// @Tags Orchestrator
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param account_id path string true "MT5 account ID"
+// @Param request body InstallAccountRequest true "Install account payload"
+// @Success 202 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Failure 409 {object} response.Envelope
+// @Failure 500 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/mt5-accounts/{account_id}/install [post]
 func (h *Handler) handleInstallAccount(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -519,12 +761,7 @@ func (h *Handler) handleInstallAccount(c *gin.Context) {
 		response.Error(c, http.StatusServiceUnavailable, "service akun/bridge tidak tersedia")
 		return
 	}
-	var req struct {
-		VPSID      string `json:"vps_id"`
-		BridgePort int    `json:"bridge_port"`
-		TargetDir  string `json:"target_dir"`
-		InstallDir string `json:"install_dir"`
-	}
+	var req InstallAccountRequest
 	if err := decodeBody(c, &req); err != nil {
 		response.BadRequest(c, "request tidak valid")
 		return
@@ -745,6 +982,17 @@ func rawStatus(raw json.RawMessage) string {
 	return ""
 }
 
+// handleManifest godoc
+// @Summary Get artifacts manifest
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/artifacts/manifest [get]
 func (h *Handler) handleManifest(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
@@ -757,6 +1005,19 @@ func (h *Handler) handleManifest(c *gin.Context) {
 	response.Success(c, http.StatusOK, "Artifacts manifest retrieved successfully", gin.H{"manifest": res})
 }
 
+// handleBuildArtifacts godoc
+// @Summary Trigger artifacts build
+// @Tags Orchestrator
+// @Produce json
+// @Security BearerAuth
+// @Param force query bool false "Force rebuild"
+// @Success 200 {object} response.Envelope
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 403 {object} response.Envelope
+// @Failure 502 {object} response.Envelope
+// @Failure 503 {object} response.Envelope
+// @Router /api/v1/admin/orchestrator/artifacts/build [post]
 func (h *Handler) handleBuildArtifacts(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return

@@ -22,9 +22,7 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 
-import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
-import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
@@ -67,11 +65,9 @@ export default function Billing() {
   const [accounts, setAccounts] = useState([]);
   const [summary, setSummary] = useState(null);
   const [payments, setPayments] = useState([]);
-  const [invite, setInvite] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [copied, setCopied] = useState(false);
 
   const [accountId, setAccountId] = useState('');
   const [months, setMonths] = useState('1');
@@ -83,17 +79,15 @@ export default function Billing() {
   const load = useCallback(async () => {
     setError('');
     try {
-      const [accData, sumData, payData, inviteData] = await Promise.all([
+      const [accData, sumData, payData] = await Promise.all([
         mt5Api.list(),
         mt5Api.licenseSummary(),
-        billingApi.listMine(),
-        billingApi.inviteInfo()
+        billingApi.listMine()
       ]);
       const list = Array.isArray(accData) ? accData : accData?.accounts || [];
       setAccounts(list);
       setSummary(sumData);
       setPayments(payData?.payments || []);
-      setInvite(inviteData);
       if (list.length && !accountId) {
         const exists = requestedAccountId && list.some((a) => a.id === requestedAccountId);
         setAccountId(exists ? requestedAccountId : list[0].id);
@@ -147,17 +141,6 @@ export default function Billing() {
     }
   };
 
-  const copyInvite = async () => {
-    if (!invite?.invite_link) return;
-    try {
-      await navigator.clipboard.writeText(invite.invite_link);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -178,10 +161,10 @@ export default function Billing() {
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <SummaryTile
-                  label="Status Langganan"
+                  label="Status Lisensi"
                   value={summary?.is_subscriber_active ? 'Aktif' : 'Tidak Aktif'}
                   color={summary?.is_subscriber_active ? 'success.main' : 'warning.main'}
-                  sub={summary?.is_subscriber_active ? 'Akses signal penuh' : 'Signal di-mask'}
+                  sub={summary?.is_subscriber_active ? 'Ada akun dengan lisensi aktif' : 'Belum ada akun dengan lisensi aktif'}
                 />
               </Grid>
               <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -198,7 +181,7 @@ export default function Billing() {
         </MainCard>
       </Grid>
 
-      <Grid size={{ xs: 12, md: 5 }}>
+      <Grid size={{ xs: 12 }}>
         <MainCard title="Status Lisensi per Akun">
           {activeAccounts.length === 0 ? (
             <Typography color="text.secondary">Belum ada akun MT5.</Typography>
@@ -219,56 +202,17 @@ export default function Billing() {
                       <TableCell>
                         <Chip
                           size="small"
-                          label={a.status}
+                          label={a.status === 'active' ? 'Aktif' : a.status === 'expired' ? 'Expired' : 'Nonaktif'}
                           color={a.status === 'active' ? 'success' : a.status === 'expired' ? 'warning' : 'default'}
                         />
                       </TableCell>
-                      <TableCell>{formatDate(a.license_expires_at)}</TableCell>
+                      <TableCell>{a.license_expires_at ? formatDate(a.license_expires_at) : '-'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
             </TableContainer>
           )}
-        </MainCard>
-      </Grid>
-
-      <Grid size={{ xs: 12, md: 7 }}>
-        <MainCard title="Channel Telegram Private">
-          <Stack spacing={1.5}>
-            <Alert severity={invite?.is_subscriber_active ? 'success' : 'info'}>
-              {invite?.is_subscriber_active
-                ? 'Langganan aktif. Gunakan link invite di bawah (sekali pakai) untuk join channel private.'
-                : 'Link invite channel diberikan setelah pembayaran disetujui admin dan lisensi aktif.'}
-            </Alert>
-            {invite?.invite_link ? (
-              <>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                  <TextField size="small" fullWidth value={invite.invite_link} InputProps={{ readOnly: true }} label="Invite Link" />
-                  <Button variant="outlined" startIcon={<ContentCopyOutlinedIcon />} onClick={copyInvite}>
-                    {copied ? 'Tersalin' : 'Salin'}
-                  </Button>
-                  <Button
-                    variant="contained"
-                    startIcon={<OpenInNewOutlinedIcon />}
-                    component="a"
-                    href={invite.invite_link}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Join
-                  </Button>
-                </Stack>
-                <Typography variant="caption" color="text.secondary">
-                  Berlaku sampai {formatDate(invite.expires_at)}
-                </Typography>
-              </>
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                Belum ada invite link aktif. Link juga dikirim via chat pribadi Telegram bila akun Telegram sudah terhubung.
-              </Typography>
-            )}
-          </Stack>
         </MainCard>
       </Grid>
 

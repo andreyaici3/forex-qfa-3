@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/metatrader5/model"
@@ -45,6 +46,11 @@ type BridgeService struct {
 	bridgeRepository  repository.BridgeRepository
 	accountRepository repository.AccountRepository
 	cipher            SecretCipher
+
+	connMu     sync.RWMutex
+	connCache  map[uuid.UUID]cachedBridgeConn
+	pointMu    sync.RWMutex
+	pointCache map[string]cachedSymbolPoint
 }
 
 func NewBridgeService(
@@ -56,6 +62,8 @@ func NewBridgeService(
 		bridgeRepository:  bridgeRepository,
 		accountRepository: accountRepository,
 		cipher:            cipher,
+		connCache:         make(map[uuid.UUID]cachedBridgeConn),
+		pointCache:        make(map[string]cachedSymbolPoint),
 	}
 }
 
@@ -174,6 +182,7 @@ func (s *BridgeService) Create(
 
 		return nil, nil, fmt.Errorf("create bridge: %w", err)
 	}
+	s.invalidateBridge(accountID)
 
 	return bridge, &BridgeSecrets{APIKey: apiKey}, nil
 }
@@ -276,6 +285,7 @@ func (s *BridgeService) Update(
 
 		return nil, fmt.Errorf("update bridge: %w", err)
 	}
+	s.invalidateBridge(accountID)
 
 	enrichBridge(bridge)
 
@@ -298,6 +308,7 @@ func (s *BridgeService) Delete(
 	if !deleted {
 		return ErrBridgeNotFound
 	}
+	s.invalidateBridge(accountID)
 
 	return nil
 }
@@ -335,6 +346,7 @@ func (s *BridgeService) RotateAPIKey(
 
 		return nil, fmt.Errorf("rotate bridge api key: %w", err)
 	}
+	s.invalidateBridge(accountID)
 
 	return &BridgeSecrets{APIKey: apiKey}, nil
 }
@@ -415,6 +427,7 @@ func (s *BridgeService) EnsureDeploymentBridge(
 			}
 			return nil, "", fmt.Errorf("create bridge: %w", err)
 		}
+		s.invalidateBridge(accountID)
 
 		return bridge, apiKey, nil
 	}
@@ -444,6 +457,7 @@ func (s *BridgeService) EnsureDeploymentBridge(
 			}
 			return nil, "", fmt.Errorf("update bridge for deployment: %w", err)
 		}
+		s.invalidateBridge(accountID)
 	}
 
 	return bridge, apiKey, nil

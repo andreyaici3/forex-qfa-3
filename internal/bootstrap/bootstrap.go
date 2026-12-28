@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/andreyaici3/forex-qfa-3/internal/app"
+	audit "github.com/andreyaici3/forex-qfa-3/internal/audit"
 	authHandler "github.com/andreyaici3/forex-qfa-3/internal/auth/handler"
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	authRepository "github.com/andreyaici3/forex-qfa-3/internal/auth/repository"
 	authService "github.com/andreyaici3/forex-qfa-3/internal/auth/service"
 	"github.com/andreyaici3/forex-qfa-3/internal/auth/token"
+	billing "github.com/andreyaici3/forex-qfa-3/internal/billing"
 	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
 	channelRepository "github.com/andreyaici3/forex-qfa-3/internal/channel/repository"
 	channelService "github.com/andreyaici3/forex-qfa-3/internal/channel/service"
@@ -24,12 +26,14 @@ import (
 	mt5Repository "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/repository"
 	mt5Service "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/service"
 	orchestrator "github.com/andreyaici3/forex-qfa-3/internal/orchestrator"
+	runtimeapi "github.com/andreyaici3/forex-qfa-3/internal/runtimeapi"
 	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
 	signalRepository "github.com/andreyaici3/forex-qfa-3/internal/signal/repository"
 	signalService "github.com/andreyaici3/forex-qfa-3/internal/signal/service"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
 	subscriptionRepository "github.com/andreyaici3/forex-qfa-3/internal/subscription/repository"
 	subscriptionService "github.com/andreyaici3/forex-qfa-3/internal/subscription/service"
+	tradingRepository "github.com/andreyaici3/forex-qfa-3/internal/trading"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -38,6 +42,7 @@ type Container struct {
 	DB         *pgxpool.Pool
 	JWTManager *token.JWTManager
 	Router     *http.Router
+	cancel     context.CancelFunc
 }
 
 func Initialize() (*Container, error) {
@@ -128,6 +133,21 @@ func Initialize() (*Container, error) {
 	signalSvc := signalService.NewSignalService(signalRepo)
 	signalHdl := signalHandler.NewSignalHandler(signalSvc, cfg.SignalAllowedChatID)
 
+	workerCtx, workerCancel := context.WithCancel(context.Background())
+
+	execRepo := tradingRepository.NewRepository(db)
+	execSvc := tradingRepository.NewService(execRepo, bridgeSvc, strategyRepository, accountRepository, logger)
+	execHdl := tradingRepository.NewHandler(execSvc, logger)
+	billingSvc := billing.NewService(db)
+	billingHdl := billing.NewHandler(billingSvc, logger)
+	auditRecorder := audit.NewRecorder(db, logger)
+	auditHdl := audit.NewHandler(auditRecorder)
+	runtimeHdl := runtimeapi.NewHandler(db, execSvc)
+	signalSvc.SetExecutionHook(execSvc)
+	go auditRecorder.Start(workerCtx)
+	go execSvc.RunWorkers(workerCtx)
+	go execSvc.RunWorker(workerCtx)
+
 	orchClient := orchestrator.NewClient(
 		cfg.MT5OrchestratorURL,
 		cfg.MT5OrchestratorAPIKey,
@@ -148,6 +168,11 @@ func Initialize() (*Container, error) {
 		channelHdl,
 		subscriptionHdl,
 		signalHdl,
+		execHdl,
+		billingHdl,
+		auditHdl,
+		runtimeHdl,
+		auditRecorder,
 		orchHdl,
 		cfg.SignalAPIKey,
 		logger,
@@ -162,10 +187,14 @@ func Initialize() (*Container, error) {
 		DB:         db,
 		JWTManager: jwtManager,
 		Router:     httpRouter,
+		cancel:     workerCancel,
 	}, nil
 }
 
 func (c *Container) Close() {
+	if c.cancel != nil {
+		c.cancel()
+	}
 	if c.DB != nil {
 		c.DB.Close()
 	}

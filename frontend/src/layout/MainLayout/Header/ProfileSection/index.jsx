@@ -15,7 +15,6 @@ import Typography from '@mui/material/Typography';
 import { useAuth } from 'contexts/AuthContext';
 
 // assets
-import User1 from 'assets/images/users/user-round.svg';
 import { IconLogout, IconUser } from '@tabler/icons-react';
 
 // ==============================|| PROFILE MENU ||============================== //
@@ -40,11 +39,12 @@ export default function ProfileSection() {
   return (
     <>
       <Avatar
-        src={User1}
         alt={user?.email || 'user'}
         onClick={(e) => setAnchorEl(e.currentTarget)}
-        sx={{ ml: 2, cursor: 'pointer' }}
-      />
+        sx={{ ml: 2, cursor: 'pointer', bgcolor: 'primary.main' }}
+      >
+        <IconUser size={20} />
+      </Avatar>
       <Menu
         anchorEl={anchorEl}
         open={open}

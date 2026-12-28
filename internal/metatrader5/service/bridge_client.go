@@ -25,6 +25,17 @@ const (
 	bridgeMaxBodyBytes   = 1 << 20
 )
 
+var bridgeHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: bridgeRequestTimeout,
+		TLSHandshakeTimeout:   5 * time.Second,
+	},
+}
+
 func (s *BridgeService) CheckStatus(
 	ctx context.Context,
 	accountID uuid.UUID,
@@ -66,25 +77,7 @@ func (s *BridgeService) bridgeConnection(
 	ctx context.Context,
 	accountID uuid.UUID,
 ) (*model.Bridge, string, error) {
-	if _, err := s.findAccount(ctx, accountID); err != nil {
-		return nil, "", err
-	}
-
-	bridge, err := s.bridgeRepository.FindByAccountID(ctx, accountID)
-	if err != nil {
-		return nil, "", fmt.Errorf("find bridge: %w", err)
-	}
-
-	if bridge == nil {
-		return nil, "", ErrBridgeNotFound
-	}
-
-	apiKey, err := s.cipher.Decrypt(bridge.APIKeyEncrypted)
-	if err != nil {
-		return nil, "", fmt.Errorf("%w: %v", ErrEncryption, err)
-	}
-
-	return bridge, apiKey, nil
+	return s.cachedBridgeConnection(ctx, accountID)
 }
 
 func (s *BridgeService) callBridge(
@@ -111,7 +104,7 @@ func (s *BridgeService) callBridge(
 	req.Header.Set("X-API-Key", apiKey)
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := bridgeHTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBridgeUnreachable, err)
 	}

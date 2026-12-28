@@ -260,6 +260,59 @@ func (r *postgresStrategyRepository) Update(
 	return nil
 }
 
+func (r *postgresStrategyRepository) FindEligibleBySymbol(
+	ctx context.Context,
+	symbol string,
+) ([]*model.Strategy, error) {
+	query := `
+		SELECT ` + strategyColumns + `
+		FROM symbol_strategies s
+		JOIN metatrader_accounts a ON a.id = s.account_id
+		JOIN metatrader_bridges b ON b.account_id = a.id
+		WHERE LOWER(s.symbol) = LOWER($1)
+		  AND s.enabled = TRUE
+		  AND a.expires_at IS NOT NULL
+		  AND a.expires_at > NOW()
+		ORDER BY s.created_at ASC, s.id ASC
+	`
+	rows, err := r.db.Query(ctx, query, symbol)
+	if err != nil {
+		return nil, fmt.Errorf("find eligible strategies by symbol: %w", err)
+	}
+	defer rows.Close()
+	out := make([]*model.Strategy, 0)
+	for rows.Next() {
+		st, err := scanStrategy(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan eligible strategy: %w", err)
+		}
+		out = append(out, st)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate eligible strategies: %w", err)
+	}
+	return out, nil
+}
+
+func (r *postgresStrategyRepository) FindByIDUnscoped(
+	ctx context.Context,
+	id uuid.UUID,
+) (*model.Strategy, error) {
+	query := `
+		SELECT ` + strategyColumns + `
+		FROM symbol_strategies s
+		WHERE s.id = $1
+	`
+	strategy, err := scanStrategy(r.db.QueryRow(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("find strategy by ID unscoped: %w", err)
+	}
+	return strategy, nil
+}
+
 func (r *postgresStrategyRepository) Delete(
 	ctx context.Context,
 	userID uuid.UUID,

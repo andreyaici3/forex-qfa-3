@@ -5,16 +5,20 @@ import (
 	"log/slog"
 	"net/http"
 
+	auditHandler "github.com/andreyaici3/forex-qfa-3/internal/audit"
 	authHandler "github.com/andreyaici3/forex-qfa-3/internal/auth/handler"
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	authModel "github.com/andreyaici3/forex-qfa-3/internal/auth/model"
+	billingHandler "github.com/andreyaici3/forex-qfa-3/internal/billing"
 	channelHandler "github.com/andreyaici3/forex-qfa-3/internal/channel/handler"
 	httpMiddleware "github.com/andreyaici3/forex-qfa-3/internal/http/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
 	mt5Handler "github.com/andreyaici3/forex-qfa-3/internal/metatrader5/handler"
 	orchestratorHandler "github.com/andreyaici3/forex-qfa-3/internal/orchestrator"
+	runtimeHandler "github.com/andreyaici3/forex-qfa-3/internal/runtimeapi"
 	signalHandler "github.com/andreyaici3/forex-qfa-3/internal/signal/handler"
 	subscriptionHandler "github.com/andreyaici3/forex-qfa-3/internal/subscription/handler"
+	tradingHandler "github.com/andreyaici3/forex-qfa-3/internal/trading"
 	"github.com/andreyaici3/forex-qfa-3/internal/web"
 	"github.com/gin-gonic/gin"
 	swaggerFiles "github.com/swaggo/files"
@@ -30,6 +34,11 @@ type Router struct {
 	channelHandler      *channelHandler.ChannelHandler
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler
 	signalHandler       *signalHandler.SignalHandler
+	tradingHandler      *tradingHandler.Handler
+	billingHandler      *billingHandler.Handler
+	auditHandler        *auditHandler.Handler
+	runtimeHandler      *runtimeHandler.Handler
+	auditRecorder       *auditHandler.Recorder
 	orchestratorHandler *orchestratorHandler.Handler
 	signalAPIKey        string
 	logger              *slog.Logger
@@ -45,6 +54,11 @@ func NewRouter(
 	channelHandler *channelHandler.ChannelHandler,
 	subscriptionHandler *subscriptionHandler.SubscriptionHandler,
 	signalHandler *signalHandler.SignalHandler,
+	tradingHandler *tradingHandler.Handler,
+	billingHandler *billingHandler.Handler,
+	auditHandler *auditHandler.Handler,
+	runtimeHandler *runtimeHandler.Handler,
+	auditRecorder *auditHandler.Recorder,
 	orchestratorHandler *orchestratorHandler.Handler,
 	signalAPIKey string,
 	logger *slog.Logger,
@@ -65,11 +79,27 @@ func NewRouter(
 		channelHandler:      channelHandler,
 		subscriptionHandler: subscriptionHandler,
 		signalHandler:       signalHandler,
+		tradingHandler:      tradingHandler,
+		billingHandler:      billingHandler,
+		auditHandler:        auditHandler,
+		runtimeHandler:      runtimeHandler,
+		auditRecorder:       auditRecorder,
 		orchestratorHandler: orchestratorHandler,
 		signalAPIKey:        signalAPIKey,
 		logger:              logger,
 		cors:                cors,
 	}
+}
+
+// health godoc
+// @Summary Health check
+// @Description Returns HTTP 200 when the API process is alive.
+// @Tags System
+// @Produce json
+// @Success 200 {object} response.Envelope
+// @Router /health [get]
+func (r *Router) health(c *gin.Context) {
+	response.Success(c, http.StatusOK, "Application is healthy", nil)
 }
 
 func (r *Router) Setup() *gin.Engine {
@@ -83,14 +113,14 @@ func (r *Router) Setup() *gin.Engine {
 		httpMiddleware.RequestID(r.logger),
 		httpMiddleware.CORS(r.cors).Handler(r.logger),
 		httpMiddleware.RequestLogger(r.logger),
+		httpMiddleware.Gzip(),
 		httpMiddleware.Recovery(),
+		auditHandler.Middleware(r.auditRecorder),
 	)
 
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	router.GET("/health", func(c *gin.Context) {
-		response.Success(c, http.StatusOK, "Application is healthy", nil)
-	})
+	router.GET("/health", r.health)
 
 	api := router.Group("/api/v1")
 	{
@@ -100,6 +130,8 @@ func (r *Router) Setup() *gin.Engine {
 		r.registerChannelRoutes(api)
 		r.registerSubscriptionRoutes(api)
 		r.registerSignalRoutes(api)
+		r.registerBillingRoutes(api)
+		r.registerAdminOpsRoutes(api)
 		r.registerOrchestratorRoutes(api)
 	}
 
@@ -125,6 +157,8 @@ func (r *Router) registerAuthRoutes(api *gin.RouterGroup) {
 }
 
 func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
+	api.GET("/me/license-summary", r.authMiddleware.Authenticate(), r.accountHandler.LicenseSummary)
+
 	adminAccounts := api.Group("/admin/mt5-accounts")
 	adminAccounts.Use(
 		r.authMiddleware.Authenticate(),
@@ -132,6 +166,7 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 	)
 	{
 		adminAccounts.GET("", r.accountHandler.ListAdmin)
+		adminAccounts.GET("/:id/positions", r.tradingHandler.AdminListPositions)
 		adminAccounts.POST("/:id/license", r.accountHandler.GrantLicense)
 		adminAccounts.DELETE("/:id/license", r.accountHandler.RevokeLicense)
 	}
@@ -170,6 +205,9 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 	{
 		memberAccounts.GET("/:id/bridge-health", r.bridgeHandler.MemberHealth)
 		memberAccounts.GET("/:id/bridge-account", r.bridgeHandler.MemberAccount)
+		memberAccounts.GET("/:id/positions", r.tradingHandler.MemberListPositions)
+		memberAccounts.POST("/:id/positions/reconcile", r.tradingHandler.MemberReconcilePositions)
+		memberAccounts.POST("/:id/bridge-reconcile", r.tradingHandler.MemberReconcileBridgePositions)
 	}
 }
 
@@ -261,6 +299,46 @@ func (r *Router) registerSubscriptionRoutes(api *gin.RouterGroup) {
 	{
 		adminChannelCodes.POST("", r.subscriptionHandler.CreateCode)
 		adminChannelCodes.GET("", r.subscriptionHandler.ListCodes)
+	}
+}
+
+func (r *Router) registerAdminOpsRoutes(api *gin.RouterGroup) {
+	if r.auditHandler != nil || r.runtimeHandler != nil {
+		admin := api.Group("/admin")
+		admin.Use(
+			r.authMiddleware.Authenticate(),
+			r.authMiddleware.RequireRole(authModel.RoleAdmin),
+		)
+		if r.auditHandler != nil {
+			admin.GET("/audit-logs", r.auditHandler.List)
+		}
+		if r.runtimeHandler != nil {
+			admin.GET("/runtime", r.runtimeHandler.Runtime)
+		}
+	}
+}
+
+// registerBillingRoutes wires license payment requests and admin review.
+// No channel invite endpoint is exposed.
+func (r *Router) registerBillingRoutes(api *gin.RouterGroup) {
+	payments := api.Group("/me/payments")
+	payments.Use(r.authMiddleware.Authenticate())
+	{
+		payments.POST("", r.billingHandler.Create)
+		payments.GET("", r.billingHandler.ListMine)
+	}
+
+	adminPayments := api.Group("/admin/payments")
+	adminPayments.Use(
+		r.authMiddleware.Authenticate(),
+		r.authMiddleware.RequireRole(authModel.RoleAdmin),
+	)
+	{
+		adminPayments.GET("", r.billingHandler.AdminList)
+		adminPayments.GET("/:id", r.billingHandler.AdminGet)
+		adminPayments.GET("/:id/proof", r.billingHandler.AdminProof)
+		adminPayments.POST("/:id/approve", r.billingHandler.Approve)
+		adminPayments.POST("/:id/reject", r.billingHandler.Reject)
 	}
 }
 
