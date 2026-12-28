@@ -12,8 +12,6 @@ type StrategyRepository interface {
 	FindByID(ctx context.Context, userID uuid.UUID, id uuid.UUID) (*model.Strategy, error)
 	FindAllByAccountID(ctx context.Context, userID uuid.UUID, accountID uuid.UUID) ([]*model.Strategy, error)
 	Update(ctx context.Context, userID uuid.UUID, strategy *model.Strategy) error
-	AddSymbol(ctx context.Context, userID uuid.UUID, strategyID uuid.UUID, symbol *model.StrategySymbol) error
-	DeleteSymbol(ctx context.Context, userID uuid.UUID, strategyID uuid.UUID, symbolID uuid.UUID) (bool, error)
 	Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) (bool, error)
 }
 

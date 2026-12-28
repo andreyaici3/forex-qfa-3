@@ -28,6 +28,7 @@ var (
 	ErrBrokerRequired     = errors.New("broker is required")
 	ErrBrokerTooLong      = errors.New("broker must not exceed 100 characters")
 	ErrAccountTypeInvalid = errors.New("account type must be either demo or live")
+	ErrCurrencyInvalid    = errors.New("currency must be one of USD, IDR, or USC")
 
 	ErrEncryption = errors.New("cannot encrypt credential")
 )
@@ -61,6 +62,7 @@ type CreateAccountInput struct {
 	Server      string
 	Broker      string
 	AccountType model.AccountType
+	Currency    model.Currency
 }
 
 func (s *AccountService) Create(
@@ -113,6 +115,11 @@ func (s *AccountService) Create(
 		return nil, ErrAccountTypeInvalid
 	}
 
+	currency, err := normalizeCurrency(input.Currency)
+	if err != nil {
+		return nil, err
+	}
+
 	passwordEncrypted, err := s.cipher.Encrypt(input.Password)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrEncryption, err)
@@ -126,6 +133,7 @@ func (s *AccountService) Create(
 		Server:            server,
 		Broker:            broker,
 		AccountType:       input.AccountType,
+		Currency:          currency,
 		ExpiresAt:         nil,
 	}
 
@@ -173,6 +181,7 @@ type UpdateAccountInput struct {
 	Name     string
 	Password string
 	Broker   string
+	Currency model.Currency
 }
 
 func (s *AccountService) Update(
@@ -218,6 +227,15 @@ func (s *AccountService) Update(
 		account.PasswordEncrypted = passwordEncrypted
 	}
 
+	if strings.TrimSpace(string(input.Currency)) != "" {
+		currency, err := normalizeCurrency(input.Currency)
+		if err != nil {
+			return nil, err
+		}
+
+		account.Currency = currency
+	}
+
 	account.Name = name
 	account.Broker = broker
 
@@ -256,6 +274,20 @@ func (s *AccountService) Delete(
 func isValidAccountType(accountType model.AccountType) bool {
 	return accountType == model.AccountTypeDemo ||
 		accountType == model.AccountTypeLive
+}
+
+func normalizeCurrency(value model.Currency) (model.Currency, error) {
+	trimmed := strings.ToUpper(strings.TrimSpace(string(value)))
+	if trimmed == "" {
+		return model.CurrencyUSD, nil
+	}
+
+	switch model.Currency(trimmed) {
+	case model.CurrencyUSD, model.CurrencyIDR, model.CurrencyUSC:
+		return model.Currency(trimmed), nil
+	default:
+		return "", ErrCurrencyInvalid
+	}
 }
 
 func isDuplicateAccount(err error) bool {

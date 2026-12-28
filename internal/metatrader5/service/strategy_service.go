@@ -16,18 +16,12 @@ import (
 )
 
 var (
-	ErrStrategyNotFound            = errors.New("metatrader strategy not found")
-	ErrStrategySymbolAlreadyExists = errors.New("strategy symbol already exists")
-	ErrStrategySymbolNotFound      = errors.New("strategy symbol not found")
-	ErrStrategyLastSymbol          = errors.New("strategy must have at least one symbol")
+	ErrStrategyNotFound      = errors.New("metatrader strategy not found")
+	ErrStrategyAlreadyExists = errors.New("strategy for this symbol already exists")
 
-	ErrStrategyNameRequired      = errors.New("strategy name is required")
-	ErrStrategyNameTooLong       = errors.New("strategy name must not exceed 100 characters")
-	ErrStrategySymbolsRequired   = errors.New("at least one strategy symbol is required")
 	ErrStrategySymbolRequired    = errors.New("symbol is required")
 	ErrStrategySymbolTooLong     = errors.New("symbol must not exceed 20 characters")
 	ErrStrategySymbolHasSpaces   = errors.New("symbol must not contain spaces")
-	ErrStrategySymbolDuplicate   = errors.New("strategy symbols must be unique")
 	ErrBrokerSymbolRequired      = errors.New("broker_symbol is required")
 	ErrBrokerSymbolTooLong       = errors.New("broker_symbol must not exceed 50 characters")
 	ErrBrokerSymbolHasSpaces     = errors.New("broker_symbol must not contain spaces")
@@ -42,6 +36,17 @@ var (
 	ErrStrategySLValueRequired   = errors.New("sl_value is required when sl_mode is set")
 	ErrStrategySLValueUnexpected = errors.New("sl_value must be empty when sl_mode is empty")
 	ErrStrategySLValueInvalid    = errors.New("sl_value must be greater than zero")
+
+	ErrStrategyExitModeInvalid       = errors.New("exit_mode must be either tp_sl or trailing")
+	ErrStrategyTrailModeInvalid      = errors.New("trail_mode must be either distance, step, or bep")
+	ErrStrategyTrailUnitInvalid      = errors.New("trail_unit must be either points or pips")
+	ErrStrategyTrailDistanceRequired = errors.New("trail_distance is required when trail_mode is distance")
+	ErrStrategyTrailDistanceInvalid  = errors.New("trail_distance must be greater than zero")
+	ErrStrategyTrailStepRequired     = errors.New("trail_step is required when trail_mode is step")
+	ErrStrategyTrailStepInvalid      = errors.New("trail_step must be greater than zero")
+	ErrStrategyTrailBETargetRequired = errors.New("trail_be_target is required when trail_mode is bep")
+	ErrStrategyTrailBETargetInvalid  = errors.New("trail_be_target must be greater than zero")
+	ErrStrategyTrailValueInvalid     = errors.New("trailing values must be greater than or equal to zero")
 )
 
 type StrategyService struct {
@@ -59,35 +64,38 @@ func NewStrategyService(
 	}
 }
 
-type StrategySymbolInput struct {
-	Symbol       string
-	BrokerSymbol string
-	Enabled      bool
-	Direction    *string
-	Lot          float64
-	TPMode       *string
-	TPValue      *float64
-	SLMode       *string
-	SLValue      *float64
+// StrategyInput is the per-symbol strategy configuration. One MT5 account
+// stores one strategy row per symbol.
+type StrategyInput struct {
+	Symbol          string
+	BrokerSymbol    string
+	Enabled         bool
+	Direction       *string
+	Lot             float64
+	ExitMode        *string
+	TPMode          *string
+	TPValue         *float64
+	SLMode          *string
+	SLValue         *float64
+	TrailMode       *string
+	TrailUnit       *string
+	TrailDistance   *float64
+	TrailStep       *float64
+	TrailActivation *float64
+	TrailFloor      *float64
+	TrailBETarget   *float64
+	TrailBEOffset   *float64
+	OppositeClose   bool
 }
 
-type CreateStrategyInput struct {
-	Name        string
-	Description *string
-	Symbols     []StrategySymbolInput
-}
-
-type UpdateStrategyInput struct {
-	Name        string
-	Description *string
-	Symbols     []StrategySymbolInput
-}
+type CreateStrategyInput = StrategyInput
+type UpdateStrategyInput = StrategyInput
 
 func (s *StrategyService) Create(
 	ctx context.Context,
 	userID uuid.UUID,
 	accountID uuid.UUID,
-	input CreateStrategyInput,
+	input StrategyInput,
 ) (*model.Strategy, error) {
 	account, err := s.accountRepository.FindByID(ctx, userID, accountID)
 	if err != nil {
@@ -98,7 +106,7 @@ func (s *StrategyService) Create(
 		return nil, ErrAccountNotFound
 	}
 
-	strategy, err := buildStrategy(input.Name, input.Description, input.Symbols)
+	strategy, err := buildStrategy(input)
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +114,10 @@ func (s *StrategyService) Create(
 	strategy.AccountID = accountID
 
 	if err := s.strategyRepository.Create(ctx, userID, strategy); err != nil {
+		if isDuplicateStrategy(err) {
+			return nil, ErrStrategyAlreadyExists
+		}
+
 		return nil, fmt.Errorf("create metatrader strategy: %w", err)
 	}
 
@@ -146,87 +158,39 @@ func (s *StrategyService) Update(
 	ctx context.Context,
 	userID uuid.UUID,
 	id uuid.UUID,
-	input UpdateStrategyInput,
+	input StrategyInput,
 ) (*model.Strategy, error) {
-	strategy, err := s.strategyRepository.FindByID(ctx, userID, id)
+	existing, err := s.strategyRepository.FindByID(ctx, userID, id)
 	if err != nil {
 		return nil, fmt.Errorf("find metatrader strategy: %w", err)
 	}
 
-	if strategy == nil {
+	if existing == nil {
 		return nil, ErrStrategyNotFound
 	}
 
-	account, err := s.accountRepository.FindByID(ctx, userID, strategy.AccountID)
-	if err != nil {
-		return nil, fmt.Errorf("find metatrader account: %w", err)
-	}
-
-	if account == nil {
-		return nil, ErrAccountNotFound
-	}
-
-	built, err := buildStrategy(input.Name, input.Description, input.Symbols)
+	built, err := buildStrategy(input)
 	if err != nil {
 		return nil, err
 	}
 
-	strategy.Name = built.Name
-	strategy.Description = built.Description
-	strategy.Symbols = built.Symbols
+	built.ID = existing.ID
+	built.AccountID = existing.AccountID
+	built.CreatedAt = existing.CreatedAt
 
-	if err := s.strategyRepository.Update(ctx, userID, strategy); err != nil {
+	if err := s.strategyRepository.Update(ctx, userID, built); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrStrategyNotFound
+		}
+
+		if isDuplicateStrategy(err) {
+			return nil, ErrStrategyAlreadyExists
 		}
 
 		return nil, fmt.Errorf("update metatrader strategy: %w", err)
 	}
 
-	return strategy, nil
-}
-
-func (s *StrategyService) AddSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	input StrategySymbolInput,
-) (*model.StrategySymbol, error) {
-	strategy, err := s.strategyRepository.FindByID(ctx, userID, strategyID)
-	if err != nil {
-		return nil, fmt.Errorf("find metatrader strategy: %w", err)
-	}
-
-	if strategy == nil {
-		return nil, ErrStrategyNotFound
-	}
-
-	symbol, err := buildStrategySymbol(input, make(map[string]struct{}))
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range strategy.Symbols {
-		if strategy.Symbols[i].Symbol == symbol.Symbol {
-			return nil, ErrStrategySymbolAlreadyExists
-		}
-	}
-
-	symbol.StrategyID = strategyID
-
-	if err := s.strategyRepository.AddSymbol(ctx, userID, strategyID, &symbol); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrStrategyNotFound
-		}
-
-		if isDuplicateStrategySymbol(err) {
-			return nil, ErrStrategySymbolAlreadyExists
-		}
-
-		return nil, fmt.Errorf("add metatrader strategy symbol: %w", err)
-	}
-
-	return &symbol, nil
+	return built, nil
 }
 
 func (s *StrategyService) Delete(
@@ -246,162 +210,98 @@ func (s *StrategyService) Delete(
 	return nil
 }
 
-func (s *StrategyService) DeleteSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	symbolID uuid.UUID,
-) error {
-	strategy, err := s.strategyRepository.FindByID(ctx, userID, strategyID)
-	if err != nil {
-		return fmt.Errorf("find metatrader strategy: %w", err)
-	}
-
-	if strategy == nil {
-		return ErrStrategyNotFound
-	}
-
-	found := false
-	for i := range strategy.Symbols {
-		if strategy.Symbols[i].ID == symbolID {
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		return ErrStrategySymbolNotFound
-	}
-
-	if len(strategy.Symbols) <= 1 {
-		return ErrStrategyLastSymbol
-	}
-
-	deleted, err := s.strategyRepository.DeleteSymbol(ctx, userID, strategyID, symbolID)
-	if err != nil {
-		return fmt.Errorf("delete metatrader strategy symbol: %w", err)
-	}
-
-	if !deleted {
-		return ErrStrategySymbolNotFound
-	}
-
-	return nil
-}
-
-func buildStrategy(
-	name string,
-	description *string,
-	symbolsInput []StrategySymbolInput,
-) (*model.Strategy, error) {
-	trimmedName := strings.TrimSpace(name)
-
-	if trimmedName == "" {
-		return nil, ErrStrategyNameRequired
-	}
-
-	if utf8.RuneCountInString(trimmedName) > 100 {
-		return nil, ErrStrategyNameTooLong
-	}
-
-	var trimmedDescription *string
-	if description != nil {
-		d := strings.TrimSpace(*description)
-		if d != "" {
-			trimmedDescription = &d
-		}
-	}
-
-	if len(symbolsInput) == 0 {
-		return nil, ErrStrategySymbolsRequired
-	}
-
-	seenSymbols := make(map[string]struct{}, len(symbolsInput))
-	symbols := make([]model.StrategySymbol, 0, len(symbolsInput))
-
-	for i := range symbolsInput {
-		symbol, err := buildStrategySymbol(symbolsInput[i], seenSymbols)
-		if err != nil {
-			return nil, err
-		}
-
-		seenSymbols[symbol.Symbol] = struct{}{}
-		symbols = append(symbols, symbol)
-	}
-
-	return &model.Strategy{
-		Name:        trimmedName,
-		Description: trimmedDescription,
-		Symbols:     symbols,
-	}, nil
-}
-
-func buildStrategySymbol(
-	input StrategySymbolInput,
-	seenSymbols map[string]struct{},
-) (model.StrategySymbol, error) {
+func buildStrategy(input StrategyInput) (*model.Strategy, error) {
 	symbolName := strings.TrimSpace(input.Symbol)
-
 	if symbolName == "" {
-		return model.StrategySymbol{}, ErrStrategySymbolRequired
+		return nil, ErrStrategySymbolRequired
 	}
-
 	if utf8.RuneCountInString(symbolName) > 20 {
-		return model.StrategySymbol{}, ErrStrategySymbolTooLong
+		return nil, ErrStrategySymbolTooLong
 	}
-
 	if strings.Contains(symbolName, " ") {
-		return model.StrategySymbol{}, ErrStrategySymbolHasSpaces
-	}
-
-	if _, exists := seenSymbols[symbolName]; exists {
-		return model.StrategySymbol{}, ErrStrategySymbolDuplicate
+		return nil, ErrStrategySymbolHasSpaces
 	}
 
 	brokerSymbol := strings.TrimSpace(input.BrokerSymbol)
-
 	if brokerSymbol == "" {
-		return model.StrategySymbol{}, ErrBrokerSymbolRequired
+		return nil, ErrBrokerSymbolRequired
 	}
-
 	if utf8.RuneCountInString(brokerSymbol) > 50 {
-		return model.StrategySymbol{}, ErrBrokerSymbolTooLong
+		return nil, ErrBrokerSymbolTooLong
 	}
-
 	if strings.Contains(brokerSymbol, " ") {
-		return model.StrategySymbol{}, ErrBrokerSymbolHasSpaces
+		return nil, ErrBrokerSymbolHasSpaces
 	}
 
 	if input.Lot <= 0 {
-		return model.StrategySymbol{}, ErrStrategyLotInvalid
+		return nil, ErrStrategyLotInvalid
 	}
 
 	direction, err := validateDirection(input.Direction)
 	if err != nil {
-		return model.StrategySymbol{}, err
+		return nil, err
+	}
+
+	exitMode, err := validateExitMode(input.ExitMode)
+	if err != nil {
+		return nil, err
+	}
+
+	strategy := &model.Strategy{
+		Symbol:        symbolName,
+		BrokerSymbol:  brokerSymbol,
+		Enabled:       input.Enabled,
+		Direction:     direction,
+		Lot:           input.Lot,
+		ExitMode:      exitMode,
+		OppositeClose: input.OppositeClose,
+	}
+
+	if exitMode == model.ExitModeTrailing {
+		cfg, err := validateTrailing(input)
+		if err != nil {
+			return nil, err
+		}
+
+		strategy.TrailMode = &cfg.mode
+		strategy.TrailUnit = &cfg.unit
+		strategy.TrailDistance = cfg.distance
+		strategy.TrailStep = cfg.step
+		strategy.TrailActivation = cfg.activation
+		strategy.TrailFloor = cfg.floor
+		strategy.TrailBETarget = cfg.beTarget
+		strategy.TrailBEOffset = cfg.beOffset
+
+		return strategy, nil
 	}
 
 	tpMode, err := validateTP(input.TPMode, input.TPValue)
 	if err != nil {
-		return model.StrategySymbol{}, err
+		return nil, err
 	}
 
 	slMode, err := validateSL(input.SLMode, input.SLValue)
 	if err != nil {
-		return model.StrategySymbol{}, err
+		return nil, err
 	}
 
-	return model.StrategySymbol{
-		Symbol:       symbolName,
-		BrokerSymbol: brokerSymbol,
-		Enabled:      input.Enabled,
-		Direction:    direction,
-		Lot:          input.Lot,
-		TPMode:       tpMode,
-		TPValue:      input.TPValue,
-		SLMode:       slMode,
-		SLValue:      input.SLValue,
-	}, nil
+	strategy.TPMode = tpMode
+	strategy.TPValue = input.TPValue
+	strategy.SLMode = slMode
+	strategy.SLValue = input.SLValue
+
+	return strategy, nil
+}
+
+type trailingConfig struct {
+	mode       model.TrailMode
+	unit       model.TrailUnit
+	distance   *float64
+	step       *float64
+	activation *float64
+	floor      *float64
+	beTarget   *float64
+	beOffset   *float64
 }
 
 func validateDirection(direction *string) (model.Direction, error) {
@@ -414,14 +314,147 @@ func validateDirection(direction *string) (model.Direction, error) {
 		return model.DirectionBoth, nil
 	}
 
-	parsed := model.Direction(trimmed)
-
-	switch parsed {
+	switch model.Direction(trimmed) {
 	case model.DirectionLong, model.DirectionShort, model.DirectionBoth:
-		return parsed, nil
+		return model.Direction(trimmed), nil
 	default:
 		return "", ErrStrategyDirectionInvalid
 	}
+}
+
+func validateExitMode(exitMode *string) (model.ExitMode, error) {
+	if exitMode == nil {
+		return model.ExitModeTPSL, nil
+	}
+
+	trimmed := strings.TrimSpace(*exitMode)
+	if trimmed == "" {
+		return model.ExitModeTPSL, nil
+	}
+
+	switch model.ExitMode(trimmed) {
+	case model.ExitModeTPSL, model.ExitModeTrailing:
+		return model.ExitMode(trimmed), nil
+	default:
+		return "", ErrStrategyExitModeInvalid
+	}
+}
+
+func validateTrailing(input StrategyInput) (*trailingConfig, error) {
+	trailMode := model.TrailModeDistance
+	if input.TrailMode != nil {
+		if trimmed := strings.TrimSpace(*input.TrailMode); trimmed != "" {
+			trailMode = model.TrailMode(trimmed)
+		}
+	}
+
+	switch trailMode {
+	case model.TrailModeDistance, model.TrailModeStep, model.TrailModeBEP:
+	default:
+		return nil, ErrStrategyTrailModeInvalid
+	}
+
+	trailUnit := model.TrailUnitPoints
+	if input.TrailUnit != nil {
+		if trimmed := strings.TrimSpace(*input.TrailUnit); trimmed != "" {
+			trailUnit = model.TrailUnit(trimmed)
+		}
+	}
+
+	switch trailUnit {
+	case model.TrailUnitPoints, model.TrailUnitPips:
+	default:
+		return nil, ErrStrategyTrailUnitInvalid
+	}
+
+	cfg := &trailingConfig{
+		mode: trailMode,
+		unit: trailUnit,
+	}
+
+	switch trailMode {
+	case model.TrailModeDistance:
+		if input.TrailDistance == nil {
+			return nil, ErrStrategyTrailDistanceRequired
+		}
+		if *input.TrailDistance <= 0 {
+			return nil, ErrStrategyTrailDistanceInvalid
+		}
+
+		distance := *input.TrailDistance
+		step, err := nonNegativeTrailingValue(input.TrailStep, 0)
+		if err != nil {
+			return nil, err
+		}
+		activation, err := nonNegativeTrailingValue(input.TrailActivation, 0)
+		if err != nil {
+			return nil, err
+		}
+		floor, err := nonNegativeTrailingValue(input.TrailFloor, 0)
+		if err != nil {
+			return nil, err
+		}
+
+		cfg.distance = &distance
+		cfg.step = step
+		cfg.activation = activation
+		cfg.floor = floor
+
+	case model.TrailModeStep:
+		if input.TrailStep == nil {
+			return nil, ErrStrategyTrailStepRequired
+		}
+		if *input.TrailStep <= 0 {
+			return nil, ErrStrategyTrailStepInvalid
+		}
+
+		step := *input.TrailStep
+		activation, err := nonNegativeTrailingValue(input.TrailActivation, 0)
+		if err != nil {
+			return nil, err
+		}
+		floor, err := nonNegativeTrailingValue(input.TrailFloor, 0)
+		if err != nil {
+			return nil, err
+		}
+
+		cfg.step = &step
+		cfg.activation = activation
+		cfg.floor = floor
+
+	case model.TrailModeBEP:
+		if input.TrailBETarget == nil {
+			return nil, ErrStrategyTrailBETargetRequired
+		}
+		if *input.TrailBETarget <= 0 {
+			return nil, ErrStrategyTrailBETargetInvalid
+		}
+
+		beTarget := *input.TrailBETarget
+		beOffset, err := nonNegativeTrailingValue(input.TrailBEOffset, 0)
+		if err != nil {
+			return nil, err
+		}
+
+		cfg.beTarget = &beTarget
+		cfg.beOffset = beOffset
+	}
+
+	return cfg, nil
+}
+
+func nonNegativeTrailingValue(value *float64, fallback float64) (*float64, error) {
+	if value == nil {
+		v := fallback
+		return &v, nil
+	}
+
+	if *value < 0 {
+		return nil, ErrStrategyTrailValueInvalid
+	}
+
+	v := *value
+	return &v, nil
 }
 
 func validateTP(mode *string, value *float64) (*model.TPMode, error) {
@@ -455,14 +488,6 @@ func validateTP(mode *string, value *float64) (*model.TPMode, error) {
 	return &parsedMode, nil
 }
 
-func isDuplicateStrategySymbol(err error) bool {
-	var pgErr *pgconn.PgError
-
-	return errors.As(err, &pgErr) &&
-		pgErr.Code == uniqueViolationCode &&
-		pgErr.ConstraintName == "strategy_symbols_strategy_symbol_unique"
-}
-
 func validateSL(mode *string, value *float64) (*model.SLMode, error) {
 	if mode == nil {
 		if value != nil {
@@ -488,4 +513,12 @@ func validateSL(mode *string, value *float64) (*model.SLMode, error) {
 	}
 
 	return &parsedMode, nil
+}
+
+func isDuplicateStrategy(err error) bool {
+	var pgErr *pgconn.PgError
+
+	return errors.As(err, &pgErr) &&
+		pgErr.Code == uniqueViolationCode &&
+		pgErr.ConstraintName == "symbol_strategies_account_symbol_unique"
 }

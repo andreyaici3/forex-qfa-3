@@ -98,18 +98,18 @@ export const authApi = {
 };
 
 export const mt5Api = {
-  list: () => apiRequest('/me/mt5-accounts'),
-  get: (id) => apiRequest(`/me/mt5-accounts/${id}`),
-  create: (payload) => apiRequest('/me/mt5-accounts', { method: 'POST', body: payload }),
-  update: (id, payload) => apiRequest(`/me/mt5-accounts/${id}`, { method: 'PUT', body: payload }),
-  remove: (id) => apiRequest(`/me/mt5-accounts/${id}`, { method: 'DELETE' }),
+  list: () => apiRequest('/metatrader/accounts'),
+  get: (id) => apiRequest(`/metatrader/accounts/${id}`),
+  create: (payload) => apiRequest('/metatrader/accounts', { method: 'POST', body: payload }),
+  update: (id, payload) => apiRequest(`/metatrader/accounts/${id}`, { method: 'PUT', body: payload }),
+  remove: (id) => apiRequest(`/metatrader/accounts/${id}`, { method: 'DELETE' }),
   licenseSummary: () => apiRequest('/me/license-summary'),
-  strategyList: (accountId) => apiRequest(`/me/mt5-accounts/${accountId}/strategies`),
-  strategyCreate: (accountId, payload) => apiRequest(`/me/mt5-accounts/${accountId}/strategies`, { method: 'POST', body: payload }),
-  strategyUpdate: (accountId, strategyId, payload) =>
-    apiRequest(`/me/mt5-accounts/${accountId}/strategies/${strategyId}`, { method: 'PUT', body: payload }),
-  strategyDelete: (accountId, strategyId) =>
-    apiRequest(`/me/mt5-accounts/${accountId}/strategies/${strategyId}`, { method: 'DELETE' }),
+  strategyList: (accountId) => apiRequest(`/metatrader/accounts/${accountId}/strategies`),
+  strategyGet: (strategyId) => apiRequest(`/metatrader/strategies/${strategyId}`),
+  strategyCreate: (accountId, payload) => apiRequest(`/metatrader/accounts/${accountId}/strategies`, { method: 'POST', body: payload }),
+  strategyUpdate: (strategyId, payload) =>
+    apiRequest(`/metatrader/strategies/${strategyId}`, { method: 'PUT', body: payload }),
+  strategyDelete: (strategyId) => apiRequest(`/metatrader/strategies/${strategyId}`, { method: 'DELETE' }),
   adminList: () => apiRequest('/admin/mt5-accounts'),
   adminGet: (id) => apiRequest(`/admin/mt5-accounts/${id}`),
   adminUpdate: (id, payload) => apiRequest(`/admin/mt5-accounts/${id}`, { method: 'PATCH', body: payload }),

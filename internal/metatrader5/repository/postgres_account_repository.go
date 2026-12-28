@@ -21,6 +21,7 @@ const accountColumns = `
 	server,
 	broker,
 	account_type,
+	currency,
 	expires_at,
 	created_at,
 	updated_at
@@ -46,8 +47,9 @@ func (r *postgresAccountRepository) Create(ctx context.Context, account *model.A
 			server,
 			broker,
 			account_type,
+			currency,
 			expires_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		RETURNING id, created_at, updated_at
 	`
 
@@ -61,6 +63,7 @@ func (r *postgresAccountRepository) Create(ctx context.Context, account *model.A
 		account.Server,
 		account.Broker,
 		account.AccountType,
+		account.Currency,
 		account.ExpiresAt,
 	).Scan(
 		&account.ID,
@@ -170,11 +173,12 @@ func (r *postgresAccountRepository) Update(
 			server = $4,
 			broker = $5,
 			account_type = $6,
-			expires_at = $7,
+			currency = $7,
+			expires_at = $8,
 			updated_at = NOW()
 		WHERE
-			id = $8
-			AND user_id = $9
+			id = $9
+			AND user_id = $10
 		RETURNING updated_at
 	`
 
@@ -187,6 +191,7 @@ func (r *postgresAccountRepository) Update(
 		account.Server,
 		account.Broker,
 		account.AccountType,
+		account.Currency,
 		account.ExpiresAt,
 		account.ID,
 		account.UserID,
@@ -236,6 +241,7 @@ func scanAccount(row rowScanner) (*model.Account, error) {
 		&account.Server,
 		&account.Broker,
 		&account.AccountType,
+		&account.Currency,
 		&expiresAt,
 		&account.CreatedAt,
 		&account.UpdatedAt,

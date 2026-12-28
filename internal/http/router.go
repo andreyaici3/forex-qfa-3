@@ -129,8 +129,6 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 	{
 		strategies.GET("/:id", r.strategyHandler.Get)
 		strategies.PUT("/:id", r.strategyHandler.Update)
-		strategies.POST("/:id/symbols", r.strategyHandler.AddSymbol)
-		strategies.DELETE("/:id/symbols/:symbol_id", r.strategyHandler.DeleteSymbol)
 		strategies.DELETE("/:id", r.strategyHandler.Delete)
 	}
 }

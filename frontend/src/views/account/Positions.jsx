@@ -74,7 +74,7 @@ export default function Positions() {
     setError('');
     try {
       const data = await mt5Api.list();
-      const list = data?.accounts || [];
+      const list = Array.isArray(data) ? data : data?.accounts || [];
       setAccounts(list);
       if (list.length) setAccountId(list[0].id);
     } catch (err) {
@@ -217,7 +217,7 @@ export default function Positions() {
               <Select labelId="pos-account" label="Akun MT5" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                 {accounts.map((a) => (
                   <MenuItem key={a.id} value={a.id}>
-                    {a.label || a.login} — {a.login} ({a.broker || a.server || '-'})
+                    {a.name || a.label || a.login} — {a.login} ({a.broker || a.server || '-'})
                   </MenuItem>
                 ))}
               </Select>

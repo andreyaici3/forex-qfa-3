@@ -39,12 +39,14 @@ type CreateAccountRequest struct {
 	Server      string `json:"server" binding:"required"`
 	Broker      string `json:"broker" binding:"required"`
 	AccountType string `json:"account_type" binding:"required,oneof=demo live"`
+	Currency    string `json:"currency" enums:"USD,IDR,USC"`
 }
 
 type UpdateAccountRequest struct {
 	Name     string `json:"name" binding:"required"`
 	Password string `json:"password"`
 	Broker   string `json:"broker" binding:"required"`
+	Currency string `json:"currency" enums:"USD,IDR,USC"`
 }
 
 // Create godoc
@@ -84,6 +86,7 @@ func (h *AccountHandler) Create(c *gin.Context) {
 			Server:      req.Server,
 			Broker:      req.Broker,
 			AccountType: model.AccountType(req.AccountType),
+			Currency:    model.Currency(req.Currency),
 		},
 	)
 	if err != nil {
@@ -203,6 +206,7 @@ func (h *AccountHandler) Update(c *gin.Context) {
 			Name:     req.Name,
 			Password: req.Password,
 			Broker:   req.Broker,
+			Currency: model.Currency(req.Currency),
 		},
 	)
 	if err != nil {
@@ -290,7 +294,8 @@ func (h *AccountHandler) handleAccountError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrServerTooLong),
 		errors.Is(err, service.ErrBrokerRequired),
 		errors.Is(err, service.ErrBrokerTooLong),
-		errors.Is(err, service.ErrAccountTypeInvalid):
+		errors.Is(err, service.ErrAccountTypeInvalid),
+		errors.Is(err, service.ErrCurrencyInvalid):
 
 		response.BadRequest(c, err.Error())
 

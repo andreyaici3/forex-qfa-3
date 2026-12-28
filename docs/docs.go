@@ -1929,14 +1929,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "List all strategies for one MetaTrader account owned by the authenticated user.",
+                "description": "List all symbol strategies for one MetaTrader account owned by the authenticated user.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "MetaTrader Strategies"
                 ],
-                "summary": "List MetaTrader strategies",
+                "summary": "List per-symbol strategies",
                 "parameters": [
                     {
                         "type": "string",
@@ -1994,7 +1994,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create a strategy with per-symbol configuration for one MetaTrader account owned by the authenticated user.",
+                "description": "Create one symbol strategy for a MetaTrader account owned by the authenticated user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2004,7 +2004,7 @@ const docTemplate = `{
                 "tags": [
                     "MetaTrader Strategies"
                 ],
-                "summary": "Create a MetaTrader strategy",
+                "summary": "Create a per-symbol strategy",
                 "parameters": [
                     {
                         "type": "string",
@@ -2019,7 +2019,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handler.CreateStrategyRequest"
+                            "$ref": "#/definitions/handler.StrategyRequest"
                         }
                     }
                 ],
@@ -2060,6 +2060,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.Envelope"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -2076,14 +2082,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get one strategy owned by the authenticated user.",
+                "description": "Get one symbol strategy owned by the authenticated user.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "MetaTrader Strategies"
                 ],
-                "summary": "Get a MetaTrader strategy",
+                "summary": "Get a per-symbol strategy",
                 "parameters": [
                     {
                         "type": "string",
@@ -2144,7 +2150,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Update strategy fields and replace its per-symbol configuration. Only the owner may update.",
+                "description": "Update one symbol strategy owned by the authenticated user.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2154,7 +2160,7 @@ const docTemplate = `{
                 "tags": [
                     "MetaTrader Strategies"
                 ],
-                "summary": "Update a MetaTrader strategy",
+                "summary": "Update a per-symbol strategy",
                 "parameters": [
                     {
                         "type": "string",
@@ -2169,7 +2175,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handler.UpdateStrategyRequest"
+                            "$ref": "#/definitions/handler.StrategyRequest"
                         }
                     }
                 ],
@@ -2210,6 +2216,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.Envelope"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Envelope"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -2224,14 +2236,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Delete a strategy owned by the authenticated user. Its symbol configuration is deleted as well.",
+                "description": "Delete one symbol strategy owned by the authenticated user.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "MetaTrader Strategies"
                 ],
-                "summary": "Delete a MetaTrader strategy",
+                "summary": "Delete a per-symbol strategy",
                 "parameters": [
                     {
                         "type": "string",
@@ -2262,165 +2274,6 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/metatrader/strategies/{id}/symbols": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Add one symbol configuration to an existing strategy owned by the authenticated user.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "MetaTrader Strategies"
-                ],
-                "summary": "Add a symbol to a MetaTrader strategy",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Strategy ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Strategy symbol payload",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handler.StrategySymbolRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Envelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/model.StrategySymbol"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/metatrader/strategies/{id}/symbols/{symbol_id}": {
-            "delete": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Delete one symbol configuration from an existing strategy owned by the authenticated user.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "MetaTrader Strategies"
-                ],
-                "summary": "Delete a symbol from a MetaTrader strategy",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Strategy ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Strategy Symbol ID",
-                        "name": "symbol_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.Envelope"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.Envelope"
                         }
@@ -2724,6 +2577,14 @@ const docTemplate = `{
                 "broker": {
                     "type": "string"
                 },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "USD",
+                        "IDR",
+                        "USC"
+                    ]
+                },
                 "login": {
                     "type": "string"
                 },
@@ -2782,28 +2643,6 @@ const docTemplate = `{
                 }
             }
         },
-        "handler.CreateStrategyRequest": {
-            "type": "object",
-            "required": [
-                "name",
-                "symbols"
-            ],
-            "properties": {
-                "description": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "symbols": {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                        "$ref": "#/definitions/handler.StrategySymbolRequest"
-                    }
-                }
-            }
-        },
         "handler.LoginRequest": {
             "type": "object",
             "required": [
@@ -2849,7 +2688,7 @@ const docTemplate = `{
                 }
             }
         },
-        "handler.StrategySymbolRequest": {
+        "handler.StrategyRequest": {
             "type": "object",
             "required": [
                 "broker_symbol",
@@ -2860,16 +2699,35 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "direction": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "long",
+                        "short",
+                        "both"
+                    ]
                 },
                 "enabled": {
                     "type": "boolean"
                 },
+                "exit_mode": {
+                    "type": "string",
+                    "enum": [
+                        "tp_sl",
+                        "trailing"
+                    ]
+                },
                 "lot": {
                     "type": "number"
                 },
+                "opposite_close": {
+                    "type": "boolean"
+                },
                 "sl_mode": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "pips",
+                        "percentage"
+                    ]
                 },
                 "sl_value": {
                     "type": "number"
@@ -2878,10 +2736,48 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tp_mode": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "pips",
+                        "percentage",
+                        "index_tp"
+                    ]
                 },
                 "tp_value": {
                     "type": "number"
+                },
+                "trail_activation": {
+                    "type": "number"
+                },
+                "trail_be_offset": {
+                    "type": "number"
+                },
+                "trail_be_target": {
+                    "type": "number"
+                },
+                "trail_distance": {
+                    "type": "number"
+                },
+                "trail_floor": {
+                    "type": "number"
+                },
+                "trail_mode": {
+                    "type": "string",
+                    "enum": [
+                        "distance",
+                        "step",
+                        "bep"
+                    ]
+                },
+                "trail_step": {
+                    "type": "number"
+                },
+                "trail_unit": {
+                    "type": "string",
+                    "enum": [
+                        "points",
+                        "pips"
+                    ]
                 }
             }
         },
@@ -2894,6 +2790,14 @@ const docTemplate = `{
             "properties": {
                 "broker": {
                     "type": "string"
+                },
+                "currency": {
+                    "type": "string",
+                    "enum": [
+                        "USD",
+                        "IDR",
+                        "USC"
+                    ]
                 },
                 "name": {
                     "type": "string"
@@ -2927,28 +2831,6 @@ const docTemplate = `{
                 }
             }
         },
-        "handler.UpdateStrategyRequest": {
-            "type": "object",
-            "required": [
-                "name",
-                "symbols"
-            ],
-            "properties": {
-                "description": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "symbols": {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                        "$ref": "#/definitions/handler.StrategySymbolRequest"
-                    }
-                }
-            }
-        },
         "model.Account": {
             "type": "object",
             "properties": {
@@ -2960,6 +2842,18 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "currency": {
+                    "enum": [
+                        "USD",
+                        "IDR",
+                        "USC"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.Currency"
+                        }
+                    ]
                 },
                 "expires_at": {
                     "type": "string"
@@ -3305,6 +3199,19 @@ const docTemplate = `{
                 }
             }
         },
+        "model.Currency": {
+            "type": "string",
+            "enum": [
+                "USD",
+                "IDR",
+                "USC"
+            ],
+            "x-enum-varnames": [
+                "CurrencyUSD",
+                "CurrencyIDR",
+                "CurrencyUSC"
+            ]
+        },
         "model.Direction": {
             "type": "string",
             "enum": [
@@ -3316,6 +3223,17 @@ const docTemplate = `{
                 "DirectionLong",
                 "DirectionShort",
                 "DirectionBoth"
+            ]
+        },
+        "model.ExitMode": {
+            "type": "string",
+            "enum": [
+                "tp_sl",
+                "trailing"
+            ],
+            "x-enum-varnames": [
+                "ExitModeTPSL",
+                "ExitModeTrailing"
             ]
         },
         "model.Role": {
@@ -3346,33 +3264,10 @@ const docTemplate = `{
                 "account_id": {
                     "type": "string"
                 },
-                "created_at": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "symbols": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/model.StrategySymbol"
-                    }
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "model.StrategySymbol": {
-            "type": "object",
-            "properties": {
                 "broker_symbol": {
+                    "type": "string"
+                },
+                "created_at": {
                     "type": "string"
                 },
                 "direction": {
@@ -3381,20 +3276,31 @@ const docTemplate = `{
                 "enabled": {
                     "type": "boolean"
                 },
+                "exit_mode": {
+                    "enum": [
+                        "tp_sl",
+                        "trailing"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.ExitMode"
+                        }
+                    ]
+                },
                 "id": {
                     "type": "string"
                 },
                 "lot": {
                     "type": "number"
                 },
+                "opposite_close": {
+                    "type": "boolean"
+                },
                 "sl_mode": {
                     "$ref": "#/definitions/model.SLMode"
                 },
                 "sl_value": {
                     "type": "number"
-                },
-                "strategy_id": {
-                    "type": "string"
                 },
                 "symbol": {
                     "type": "string"
@@ -3404,6 +3310,33 @@ const docTemplate = `{
                 },
                 "tp_value": {
                     "type": "number"
+                },
+                "trail_activation": {
+                    "type": "number"
+                },
+                "trail_be_offset": {
+                    "type": "number"
+                },
+                "trail_be_target": {
+                    "type": "number"
+                },
+                "trail_distance": {
+                    "type": "number"
+                },
+                "trail_floor": {
+                    "type": "number"
+                },
+                "trail_mode": {
+                    "$ref": "#/definitions/model.TrailMode"
+                },
+                "trail_step": {
+                    "type": "number"
+                },
+                "trail_unit": {
+                    "$ref": "#/definitions/model.TrailUnit"
+                },
+                "updated_at": {
+                    "type": "string"
                 }
             }
         },
@@ -3502,6 +3435,30 @@ const docTemplate = `{
                 "TPModePips",
                 "TPModePercentage",
                 "TPModeIndex"
+            ]
+        },
+        "model.TrailMode": {
+            "type": "string",
+            "enum": [
+                "distance",
+                "step",
+                "bep"
+            ],
+            "x-enum-varnames": [
+                "TrailModeDistance",
+                "TrailModeStep",
+                "TrailModeBEP"
+            ]
+        },
+        "model.TrailUnit": {
+            "type": "string",
+            "enum": [
+                "points",
+                "pips"
+            ],
+            "x-enum-varnames": [
+                "TrailUnitPoints",
+                "TrailUnitPips"
             ]
         },
         "model.User": {

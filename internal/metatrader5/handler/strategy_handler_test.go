@@ -15,22 +15,20 @@ import (
 )
 
 type fakeStrategyUseCase struct {
-	strategy        *mt5Model.Strategy
-	symbol          *mt5Model.StrategySymbol
-	err             error
-	lastUser        uuid.UUID
-	lastAccountID   uuid.UUID
-	lastStrategyID  uuid.UUID
-	lastSymbolID    uuid.UUID
-	lastInput       service.CreateStrategyInput
-	lastSymbolInput service.StrategySymbolInput
+	strategy       *mt5Model.Strategy
+	strategies     []*mt5Model.Strategy
+	err            error
+	lastUser       uuid.UUID
+	lastAccountID  uuid.UUID
+	lastStrategyID uuid.UUID
+	lastInput      service.StrategyInput
 }
 
 func (f *fakeStrategyUseCase) Create(
 	ctx context.Context,
 	userID uuid.UUID,
 	accountID uuid.UUID,
-	input service.CreateStrategyInput,
+	input service.StrategyInput,
 ) (*mt5Model.Strategy, error) {
 	f.lastUser = userID
 	f.lastAccountID = accountID
@@ -51,7 +49,15 @@ func (f *fakeStrategyUseCase) List(
 		return nil, f.err
 	}
 
-	return []*mt5Model.Strategy{f.strategy}, nil
+	if f.strategies != nil {
+		return f.strategies, nil
+	}
+
+	if f.strategy != nil {
+		return []*mt5Model.Strategy{f.strategy}, nil
+	}
+
+	return []*mt5Model.Strategy{}, nil
 }
 
 func (f *fakeStrategyUseCase) Get(
@@ -69,38 +75,13 @@ func (f *fakeStrategyUseCase) Update(
 	ctx context.Context,
 	userID uuid.UUID,
 	id uuid.UUID,
-	input service.UpdateStrategyInput,
+	input service.StrategyInput,
 ) (*mt5Model.Strategy, error) {
 	f.lastUser = userID
 	f.lastStrategyID = id
+	f.lastInput = input
 
 	return f.strategy, f.err
-}
-
-func (f *fakeStrategyUseCase) AddSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	input service.StrategySymbolInput,
-) (*mt5Model.StrategySymbol, error) {
-	f.lastUser = userID
-	f.lastStrategyID = strategyID
-	f.lastSymbolInput = input
-
-	return f.symbol, f.err
-}
-
-func (f *fakeStrategyUseCase) DeleteSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	symbolID uuid.UUID,
-) error {
-	f.lastUser = userID
-	f.lastStrategyID = strategyID
-	f.lastSymbolID = symbolID
-
-	return f.err
 }
 
 func (f *fakeStrategyUseCase) Delete(
@@ -137,8 +118,6 @@ func setupStrategyRouter(t *testing.T, useCase StrategyUseCase) *gin.Engine {
 	{
 		strategies.GET("/:id", handler.Get)
 		strategies.PUT("/:id", handler.Update)
-		strategies.POST("/:id/symbols", handler.AddSymbol)
-		strategies.DELETE("/:id/symbols/:symbol_id", handler.DeleteSymbol)
 		strategies.DELETE("/:id", handler.Delete)
 	}
 
@@ -147,21 +126,17 @@ func setupStrategyRouter(t *testing.T, useCase StrategyUseCase) *gin.Engine {
 
 func validStrategyPayload() map[string]any {
 	return map[string]any{
-		"name":        "Scalper Strategy",
-		"description": "My strategy",
-		"symbols": []map[string]any{
-			{
-				"symbol":        "XAUUSD",
-				"broker_symbol": "XAUUSDc",
-				"enabled":       true,
-				"direction":     "long",
-				"lot":           0.01,
-				"tp_mode":       "pips",
-				"tp_value":      300,
-				"sl_mode":       "percentage",
-				"sl_value":      0.1,
-			},
-		},
+		"symbol":         "XAUUSD",
+		"broker_symbol":  "XAUUSDc",
+		"enabled":        true,
+		"direction":      "long",
+		"lot":            0.01,
+		"exit_mode":      "tp_sl",
+		"tp_mode":        "pips",
+		"tp_value":       300,
+		"sl_mode":        "percentage",
+		"sl_value":       0.1,
+		"opposite_close": true,
 	}
 }
 
@@ -169,7 +144,7 @@ func TestCreateStrategyHandlerSuccess(t *testing.T) {
 	strategy := &mt5Model.Strategy{
 		ID:        uuid.New(),
 		AccountID: uuid.New(),
-		Name:      "Scalper Strategy",
+		Symbol:    "XAUUSD",
 	}
 
 	useCase := &fakeStrategyUseCase{strategy: strategy}
@@ -191,17 +166,74 @@ func TestCreateStrategyHandlerSuccess(t *testing.T) {
 		t.Fatalf("expected account ID %s, got %s", strategy.AccountID, useCase.lastAccountID)
 	}
 
-	if len(useCase.lastInput.Symbols) != 1 {
-		t.Fatalf("expected 1 symbol, got %d", len(useCase.lastInput.Symbols))
+	if useCase.lastInput.Symbol != "XAUUSD" {
+		t.Fatalf("expected symbol XAUUSD, got %q", useCase.lastInput.Symbol)
 	}
 
-	symbol := useCase.lastInput.Symbols[0]
-	if symbol.Direction == nil || *symbol.Direction != "long" {
-		t.Fatalf("expected direction long, got %v", symbol.Direction)
+	if useCase.lastInput.Direction == nil || *useCase.lastInput.Direction != "long" {
+		t.Fatalf("expected direction long, got %v", useCase.lastInput.Direction)
 	}
 
-	if symbol.TPValue == nil || *symbol.TPValue != 300 {
-		t.Fatalf("expected tp_value 300, got %v", symbol.TPValue)
+	if useCase.lastInput.TPValue == nil || *useCase.lastInput.TPValue != 300 {
+		t.Fatalf("expected tp_value 300, got %v", useCase.lastInput.TPValue)
+	}
+
+	if !useCase.lastInput.OppositeClose {
+		t.Fatal("expected opposite_close true to be forwarded")
+	}
+
+	if useCase.lastInput.ExitMode == nil || *useCase.lastInput.ExitMode != "tp_sl" {
+		t.Fatalf("expected exit_mode tp_sl, got %v", useCase.lastInput.ExitMode)
+	}
+}
+
+func TestCreateStrategyHandlerTrailingPayload(t *testing.T) {
+	strategy := &mt5Model.Strategy{
+		ID:        uuid.New(),
+		AccountID: uuid.New(),
+		Symbol:    "XAUUSD",
+	}
+
+	useCase := &fakeStrategyUseCase{strategy: strategy}
+	router := setupStrategyRouter(t, useCase)
+
+	payload := map[string]any{
+		"symbol":         "XAUUSD",
+		"broker_symbol":  "XAUUSDc",
+		"enabled":        true,
+		"direction":      "both",
+		"lot":            0.1,
+		"exit_mode":      "trailing",
+		"trail_mode":     "distance",
+		"trail_unit":     "pips",
+		"trail_distance": 50,
+		"trail_step":     2,
+		"opposite_close": true,
+	}
+
+	recorder := performRequest(
+		router,
+		http.MethodPost,
+		"/api/v1/metatrader/accounts/"+strategy.AccountID.String()+"/strategies",
+		"valid-token",
+		payload,
+	)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d: %s", recorder.Code, recorder.Body)
+	}
+
+	if useCase.lastInput.ExitMode == nil || *useCase.lastInput.ExitMode != "trailing" {
+		t.Fatalf("expected exit_mode trailing, got %v", useCase.lastInput.ExitMode)
+	}
+	if useCase.lastInput.TrailMode == nil || *useCase.lastInput.TrailMode != "distance" {
+		t.Fatalf("expected trail_mode distance, got %v", useCase.lastInput.TrailMode)
+	}
+	if useCase.lastInput.TrailUnit == nil || *useCase.lastInput.TrailUnit != "pips" {
+		t.Fatalf("expected trail_unit pips, got %v", useCase.lastInput.TrailUnit)
+	}
+	if useCase.lastInput.TrailDistance == nil || *useCase.lastInput.TrailDistance != 50 {
+		t.Fatalf("expected trail_distance 50, got %v", useCase.lastInput.TrailDistance)
 	}
 }
 
@@ -213,7 +245,7 @@ func TestCreateStrategyHandlerInvalidBody(t *testing.T) {
 		http.MethodPost,
 		"/api/v1/metatrader/accounts/"+uuid.New().String()+"/strategies",
 		"valid-token",
-		map[string]any{"description": "missing name"},
+		map[string]any{"symbol": "XAUUSD"},
 	)
 
 	if recorder.Code != http.StatusBadRequest {
@@ -228,6 +260,7 @@ func TestCreateStrategyHandlerDomainErrors(t *testing.T) {
 		want int
 	}{
 		{name: "invalid direction", err: service.ErrStrategyDirectionInvalid, want: http.StatusBadRequest},
+		{name: "duplicate", err: service.ErrStrategyAlreadyExists, want: http.StatusConflict},
 		{name: "account not found", err: service.ErrAccountNotFound, want: http.StatusNotFound},
 	}
 
@@ -283,82 +316,25 @@ func TestGetStrategyHandlerNotFound(t *testing.T) {
 	}
 }
 
-func TestAddSymbolHandlerSuccess(t *testing.T) {
-	useCase := &fakeStrategyUseCase{
-		symbol: &mt5Model.StrategySymbol{ID: uuid.New()},
-	}
+func TestUpdateStrategyHandlerSuccess(t *testing.T) {
+	strategy := &mt5Model.Strategy{ID: uuid.New()}
+	useCase := &fakeStrategyUseCase{strategy: strategy}
 	router := setupStrategyRouter(t, useCase)
 
 	recorder := performRequest(
 		router,
-		http.MethodPost,
-		"/api/v1/metatrader/strategies/"+uuid.New().String()+"/symbols",
+		http.MethodPut,
+		"/api/v1/metatrader/strategies/"+strategy.ID.String(),
 		"valid-token",
-		map[string]any{
-			"symbol":        "NASDAQ",
-			"broker_symbol": "NAS100",
-			"enabled":       true,
-			"direction":     "short",
-			"lot":           0.05,
-		},
+		validStrategyPayload(),
 	)
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", recorder.Code, recorder.Body)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", recorder.Code, recorder.Body)
 	}
 
-	if useCase.lastSymbolInput.Direction == nil || *useCase.lastSymbolInput.Direction != "short" {
-		t.Fatalf("expected direction short, got %v", useCase.lastSymbolInput.Direction)
-	}
-}
-
-func TestAddSymbolHandlerDuplicate(t *testing.T) {
-	router := setupStrategyRouter(t, &fakeStrategyUseCase{err: service.ErrStrategySymbolAlreadyExists})
-
-	recorder := performRequest(
-		router,
-		http.MethodPost,
-		"/api/v1/metatrader/strategies/"+uuid.New().String()+"/symbols",
-		"valid-token",
-		map[string]any{
-			"symbol":        "XAUUSD",
-			"broker_symbol": "XAUUSDc",
-			"lot":           0.01,
-		},
-	)
-
-	if recorder.Code != http.StatusConflict {
-		t.Fatalf("expected 409, got %d: %s", recorder.Code, recorder.Body)
-	}
-}
-
-func TestDeleteSymbolHandler(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want int
-	}{
-		{name: "success", err: nil, want: http.StatusOK},
-		{name: "last symbol", err: service.ErrStrategyLastSymbol, want: http.StatusConflict},
-		{name: "not found", err: service.ErrStrategySymbolNotFound, want: http.StatusNotFound},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			router := setupStrategyRouter(t, &fakeStrategyUseCase{err: test.err})
-
-			recorder := performRequest(
-				router,
-				http.MethodDelete,
-				"/api/v1/metatrader/strategies/"+uuid.New().String()+"/symbols/"+uuid.New().String(),
-				"valid-token",
-				nil,
-			)
-
-			if recorder.Code != test.want {
-				t.Fatalf("expected %d, got %d: %s", test.want, recorder.Code, recorder.Body)
-			}
-		})
+	if useCase.lastStrategyID != strategy.ID {
+		t.Fatalf("expected strategy ID %s, got %s", strategy.ID, useCase.lastStrategyID)
 	}
 }
 

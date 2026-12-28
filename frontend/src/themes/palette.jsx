@@ -45,6 +45,12 @@ export function buildPalette(presetColor) {
       dark: colors.warningDark,
       contrastText: colors.grey700
     },
+    info: {
+      light: '#b3e5fc',
+      main: '#0288d1',
+      dark: '#01579b',
+      contrastText: '#fff'
+    },
     success: {
       light: colors.successLight,
       200: colors.success200,

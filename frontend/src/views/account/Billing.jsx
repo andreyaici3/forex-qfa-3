@@ -86,7 +86,7 @@ export default function Billing() {
         billingApi.listMine(),
         billingApi.inviteInfo()
       ]);
-      const list = accData?.accounts || [];
+      const list = Array.isArray(accData) ? accData : accData?.accounts || [];
       setAccounts(list);
       setSummary(sumData);
       setPayments(payData?.payments || []);
@@ -209,7 +209,7 @@ export default function Billing() {
                 <TableBody>
                   {activeAccounts.map((a) => (
                     <TableRow key={a.id}>
-                      <TableCell>{a.label || a.id}</TableCell>
+                      <TableCell>{a.name || a.label || a.id}</TableCell>
                       <TableCell>
                         <Chip
                           size="small"
@@ -282,7 +282,7 @@ export default function Billing() {
                         <Select labelId="pay-account" label="Akun MT5" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                           {accounts.map((a) => (
                             <MenuItem key={a.id} value={a.id}>
-                              {a.label || a.login} — {a.login}
+                              {a.name || a.label || a.login} — {a.login}
                             </MenuItem>
                           ))}
                         </Select>

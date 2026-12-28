@@ -11,18 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const strategySymbolColumns = `
-	id,
-	strategy_id,
-	symbol,
-	broker_symbol,
-	enabled,
-	direction,
-	lot,
-	tp_mode,
-	tp_value,
-	sl_mode,
-	sl_value
+const strategyColumns = `
+	s.id,
+	s.account_id,
+	s.symbol,
+	s.broker_symbol,
+	s.enabled,
+	s.direction,
+	s.lot,
+	s.exit_mode,
+	s.tp_mode,
+	s.tp_value,
+	s.sl_mode,
+	s.sl_value,
+	s.trail_mode,
+	s.trail_unit,
+	s.trail_distance,
+	s.trail_step,
+	s.trail_activation,
+	s.trail_floor,
+	s.trail_be_target,
+	s.trail_be_offset,
+	s.opposite_close,
+	s.created_at,
+	s.updated_at
 `
 
 type postgresStrategyRepository struct {
@@ -40,26 +52,58 @@ func (r *postgresStrategyRepository) Create(
 	userID uuid.UUID,
 	strategy *model.Strategy,
 ) error {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin create strategy: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
 	query := `
-		INSERT INTO strategies (account_id, name, description)
-		SELECT a.id, $2, $3
+		INSERT INTO symbol_strategies (
+			account_id,
+			symbol,
+			broker_symbol,
+			enabled,
+			direction,
+			lot,
+			exit_mode,
+			tp_mode,
+			tp_value,
+			sl_mode,
+			sl_value,
+			trail_mode,
+			trail_unit,
+			trail_distance,
+			trail_step,
+			trail_activation,
+			trail_floor,
+			trail_be_target,
+			trail_be_offset,
+			opposite_close
+		)
+		SELECT a.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
 		FROM metatrader_accounts a
-		WHERE a.id = $1 AND a.user_id = $4
+		WHERE a.id = $1 AND a.user_id = $21
 		RETURNING id, created_at, updated_at
 	`
 
-	err = tx.QueryRow(
+	err := r.db.QueryRow(
 		ctx,
 		query,
 		strategy.AccountID,
-		strategy.Name,
-		strategy.Description,
+		strategy.Symbol,
+		strategy.BrokerSymbol,
+		strategy.Enabled,
+		string(strategy.Direction),
+		strategy.Lot,
+		string(strategy.ExitMode),
+		tpModeArg(strategy.TPMode),
+		floatValue(strategy.TPValue),
+		slModeArg(strategy.SLMode),
+		floatValue(strategy.SLValue),
+		trailModeArg(strategy.TrailMode),
+		trailUnitArg(strategy.TrailUnit),
+		floatValue(strategy.TrailDistance),
+		floatValue(strategy.TrailStep),
+		floatValue(strategy.TrailActivation),
+		floatValue(strategy.TrailFloor),
+		floatValue(strategy.TrailBETarget),
+		floatValue(strategy.TrailBEOffset),
+		strategy.OppositeClose,
 		userID,
 	).Scan(
 		&strategy.ID,
@@ -68,14 +112,6 @@ func (r *postgresStrategyRepository) Create(
 	)
 	if err != nil {
 		return fmt.Errorf("create strategy: %w", err)
-	}
-
-	if err := insertStrategySymbols(ctx, tx, strategy); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit create strategy: %w", err)
 	}
 
 	return nil
@@ -87,31 +123,14 @@ func (r *postgresStrategyRepository) FindByID(
 	id uuid.UUID,
 ) (*model.Strategy, error) {
 	query := `
-		SELECT
-			s.id,
-			s.account_id,
-			s.name,
-			s.description,
-			s.created_at,
-			s.updated_at
-		FROM strategies s
+		SELECT ` + strategyColumns + `
+		FROM symbol_strategies s
 		JOIN metatrader_accounts a
 			ON a.id = s.account_id
-		WHERE
-			s.id = $1
-			AND a.user_id = $2
+		WHERE s.id = $1 AND a.user_id = $2
 	`
 
-	var strategy model.Strategy
-
-	err := r.db.QueryRow(ctx, query, id, userID).Scan(
-		&strategy.ID,
-		&strategy.AccountID,
-		&strategy.Name,
-		&strategy.Description,
-		&strategy.CreatedAt,
-		&strategy.UpdatedAt,
-	)
+	strategy, err := scanStrategy(r.db.QueryRow(ctx, query, id, userID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -120,11 +139,7 @@ func (r *postgresStrategyRepository) FindByID(
 		return nil, fmt.Errorf("find strategy by ID: %w", err)
 	}
 
-	if err := r.loadStrategySymbols(ctx, &strategy); err != nil {
-		return nil, err
-	}
-
-	return &strategy, nil
+	return strategy, nil
 }
 
 func (r *postgresStrategyRepository) FindAllByAccountID(
@@ -133,19 +148,11 @@ func (r *postgresStrategyRepository) FindAllByAccountID(
 	accountID uuid.UUID,
 ) ([]*model.Strategy, error) {
 	query := `
-		SELECT
-			s.id,
-			s.account_id,
-			s.name,
-			s.description,
-			s.created_at,
-			s.updated_at
-		FROM strategies s
+		SELECT ` + strategyColumns + `
+		FROM symbol_strategies s
 		JOIN metatrader_accounts a
 			ON a.id = s.account_id
-		WHERE
-			a.user_id = $1
-			AND s.account_id = $2
+		WHERE a.user_id = $1 AND s.account_id = $2
 		ORDER BY s.created_at DESC, s.id ASC
 	`
 
@@ -158,30 +165,16 @@ func (r *postgresStrategyRepository) FindAllByAccountID(
 	strategies := make([]*model.Strategy, 0)
 
 	for rows.Next() {
-		var strategy model.Strategy
-
-		if err := rows.Scan(
-			&strategy.ID,
-			&strategy.AccountID,
-			&strategy.Name,
-			&strategy.Description,
-			&strategy.CreatedAt,
-			&strategy.UpdatedAt,
-		); err != nil {
+		strategy, err := scanStrategy(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan strategy: %w", err)
 		}
 
-		strategies = append(strategies, &strategy)
+		strategies = append(strategies, strategy)
 	}
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate strategies: %w", err)
-	}
-
-	for _, strategy := range strategies {
-		if err := r.loadStrategySymbols(ctx, strategy); err != nil {
-			return nil, err
-		}
 	}
 
 	return strategies, nil
@@ -192,31 +185,56 @@ func (r *postgresStrategyRepository) Update(
 	userID uuid.UUID,
 	strategy *model.Strategy,
 ) error {
-	tx, err := r.db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin update strategy: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
 	query := `
-		UPDATE strategies s
+		UPDATE symbol_strategies s
 		SET
-			name = $1,
-			description = $2,
+			symbol = $1,
+			broker_symbol = $2,
+			enabled = $3,
+			direction = $4,
+			lot = $5,
+			exit_mode = $6,
+			tp_mode = $7,
+			tp_value = $8,
+			sl_mode = $9,
+			sl_value = $10,
+			trail_mode = $11,
+			trail_unit = $12,
+			trail_distance = $13,
+			trail_step = $14,
+			trail_activation = $15,
+			trail_floor = $16,
+			trail_be_target = $17,
+			trail_be_offset = $18,
+			opposite_close = $19,
 			updated_at = NOW()
 		FROM metatrader_accounts a
-		WHERE
-			s.id = $3
-			AND s.account_id = a.id
-			AND a.user_id = $4
+		WHERE s.id = $20 AND s.account_id = a.id AND a.user_id = $21
 		RETURNING s.updated_at
 	`
 
-	err = tx.QueryRow(
+	err := r.db.QueryRow(
 		ctx,
 		query,
-		strategy.Name,
-		strategy.Description,
+		strategy.Symbol,
+		strategy.BrokerSymbol,
+		strategy.Enabled,
+		string(strategy.Direction),
+		strategy.Lot,
+		string(strategy.ExitMode),
+		tpModeArg(strategy.TPMode),
+		floatValue(strategy.TPValue),
+		slModeArg(strategy.SLMode),
+		floatValue(strategy.SLValue),
+		trailModeArg(strategy.TrailMode),
+		trailUnitArg(strategy.TrailUnit),
+		floatValue(strategy.TrailDistance),
+		floatValue(strategy.TrailStep),
+		floatValue(strategy.TrailActivation),
+		floatValue(strategy.TrailFloor),
+		floatValue(strategy.TrailBETarget),
+		floatValue(strategy.TrailBEOffset),
+		strategy.OppositeClose,
 		strategy.ID,
 		userID,
 	).Scan(&strategy.UpdatedAt)
@@ -224,102 +242,7 @@ func (r *postgresStrategyRepository) Update(
 		return fmt.Errorf("update strategy: %w", err)
 	}
 
-	if _, err := tx.Exec(
-		ctx,
-		`DELETE FROM strategy_symbols WHERE strategy_id = $1`,
-		strategy.ID,
-	); err != nil {
-		return fmt.Errorf("delete strategy symbols: %w", err)
-	}
-
-	if err := insertStrategySymbols(ctx, tx, strategy); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit update strategy: %w", err)
-	}
-
 	return nil
-}
-
-func (r *postgresStrategyRepository) AddSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	symbol *model.StrategySymbol,
-) error {
-	query := `
-		INSERT INTO strategy_symbols (
-			strategy_id,
-			symbol,
-			broker_symbol,
-			enabled,
-			direction,
-			lot,
-			tp_mode,
-			tp_value,
-			sl_mode,
-			sl_value
-		)
-		SELECT s.id, $3, $4, $5, $6, $7, $8, $9, $10, $11
-		FROM strategies s
-		JOIN metatrader_accounts a
-			ON a.id = s.account_id
-		WHERE
-			s.id = $1
-			AND a.user_id = $2
-		RETURNING id
-	`
-
-	symbol.StrategyID = strategyID
-
-	err := r.db.QueryRow(
-		ctx,
-		query,
-		strategyID,
-		userID,
-		symbol.Symbol,
-		symbol.BrokerSymbol,
-		symbol.Enabled,
-		string(symbol.Direction),
-		symbol.Lot,
-		tpModeArg(symbol.TPMode),
-		floatValue(symbol.TPValue),
-		slModeArg(symbol.SLMode),
-		floatValue(symbol.SLValue),
-	).Scan(&symbol.ID)
-	if err != nil {
-		return fmt.Errorf("add strategy symbol: %w", err)
-	}
-
-	return nil
-}
-
-func (r *postgresStrategyRepository) DeleteSymbol(
-	ctx context.Context,
-	userID uuid.UUID,
-	strategyID uuid.UUID,
-	symbolID uuid.UUID,
-) (bool, error) {
-	tag, err := r.db.Exec(
-		ctx,
-		`DELETE FROM strategy_symbols ss
-		 USING strategies s, metatrader_accounts a
-		 WHERE ss.id = $1
-		   AND ss.strategy_id = $2
-		   AND s.id = ss.strategy_id
-		   AND s.account_id = a.id
-		   AND a.user_id = $3`,
-		symbolID,
-		strategyID,
-		userID,
-	)
-	if err != nil {
-		return false, fmt.Errorf("delete strategy symbol: %w", err)
-	}
-
-	return tag.RowsAffected() > 0, nil
 }
 
 func (r *postgresStrategyRepository) Delete(
@@ -329,7 +252,7 @@ func (r *postgresStrategyRepository) Delete(
 ) (bool, error) {
 	tag, err := r.db.Exec(
 		ctx,
-		`DELETE FROM strategies s
+		`DELETE FROM symbol_strategies s
 		 USING metatrader_accounts a
 		 WHERE s.id = $1 AND s.account_id = a.id AND a.user_id = $2`,
 		id,
@@ -342,126 +265,68 @@ func (r *postgresStrategyRepository) Delete(
 	return tag.RowsAffected() > 0, nil
 }
 
-func (r *postgresStrategyRepository) loadStrategySymbols(
-	ctx context.Context,
-	strategy *model.Strategy,
-) error {
-	query := `
-		SELECT ` + strategySymbolColumns + `
-		FROM strategy_symbols
-		WHERE strategy_id = $1
-		ORDER BY id ASC
-	`
-
-	rows, err := r.db.Query(ctx, query, strategy.ID)
-	if err != nil {
-		return fmt.Errorf("find strategy symbols: %w", err)
-	}
-	defer rows.Close()
-
-	symbols := make([]model.StrategySymbol, 0)
-
-	for rows.Next() {
-		symbol, err := scanStrategySymbol(rows)
-		if err != nil {
-			return fmt.Errorf("scan strategy symbol: %w", err)
-		}
-
-		symbols = append(symbols, *symbol)
-	}
-
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate strategy symbols: %w", err)
-	}
-
-	strategy.Symbols = symbols
-
-	return nil
-}
-
-func insertStrategySymbols(
-	ctx context.Context,
-	tx pgx.Tx,
-	strategy *model.Strategy,
-) error {
-	query := `
-		INSERT INTO strategy_symbols (
-			strategy_id,
-			symbol,
-			broker_symbol,
-			enabled,
-			direction,
-			lot,
-			tp_mode,
-			tp_value,
-			sl_mode,
-			sl_value
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-		RETURNING id
-	`
-
-	for i := range strategy.Symbols {
-		symbol := &strategy.Symbols[i]
-		symbol.StrategyID = strategy.ID
-
-		err := tx.QueryRow(
-			ctx,
-			query,
-			symbol.StrategyID,
-			symbol.Symbol,
-			symbol.BrokerSymbol,
-			symbol.Enabled,
-			string(symbol.Direction),
-			symbol.Lot,
-			tpModeArg(symbol.TPMode),
-			floatValue(symbol.TPValue),
-			slModeArg(symbol.SLMode),
-			floatValue(symbol.SLValue),
-		).Scan(&symbol.ID)
-		if err != nil {
-			return fmt.Errorf("insert strategy symbol: %w", err)
-		}
-	}
-
-	return nil
-}
-
-func scanStrategySymbol(row rowScanner) (*model.StrategySymbol, error) {
-	var symbol model.StrategySymbol
+func scanStrategy(row rowScanner) (*model.Strategy, error) {
+	var strategy model.Strategy
 	var direction string
+	var exitMode string
 	var tpMode *string
 	var slMode *string
+	var trailMode *string
+	var trailUnit *string
 
 	err := row.Scan(
-		&symbol.ID,
-		&symbol.StrategyID,
-		&symbol.Symbol,
-		&symbol.BrokerSymbol,
-		&symbol.Enabled,
+		&strategy.ID,
+		&strategy.AccountID,
+		&strategy.Symbol,
+		&strategy.BrokerSymbol,
+		&strategy.Enabled,
 		&direction,
-		&symbol.Lot,
+		&strategy.Lot,
+		&exitMode,
 		&tpMode,
-		&symbol.TPValue,
+		&strategy.TPValue,
 		&slMode,
-		&symbol.SLValue,
+		&strategy.SLValue,
+		&trailMode,
+		&trailUnit,
+		&strategy.TrailDistance,
+		&strategy.TrailStep,
+		&strategy.TrailActivation,
+		&strategy.TrailFloor,
+		&strategy.TrailBETarget,
+		&strategy.TrailBEOffset,
+		&strategy.OppositeClose,
+		&strategy.CreatedAt,
+		&strategy.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	symbol.Direction = model.Direction(direction)
+	strategy.Direction = model.Direction(direction)
+	strategy.ExitMode = model.ExitMode(exitMode)
 
 	if tpMode != nil {
 		mode := model.TPMode(*tpMode)
-		symbol.TPMode = &mode
+		strategy.TPMode = &mode
 	}
 
 	if slMode != nil {
 		mode := model.SLMode(*slMode)
-		symbol.SLMode = &mode
+		strategy.SLMode = &mode
 	}
 
-	return &symbol, nil
+	if trailMode != nil {
+		mode := model.TrailMode(*trailMode)
+		strategy.TrailMode = &mode
+	}
+
+	if trailUnit != nil {
+		unit := model.TrailUnit(*trailUnit)
+		strategy.TrailUnit = &unit
+	}
+
+	return &strategy, nil
 }
 
 func tpModeArg(mode *model.TPMode) any {
@@ -472,18 +337,34 @@ func tpModeArg(mode *model.TPMode) any {
 	return string(*mode)
 }
 
-func floatValue(value *float64) any {
-	if value == nil {
-		return nil
-	}
-
-	return *value
-}
-
 func slModeArg(mode *model.SLMode) any {
 	if mode == nil {
 		return nil
 	}
 
 	return string(*mode)
+}
+
+func trailModeArg(mode *model.TrailMode) any {
+	if mode == nil {
+		return nil
+	}
+
+	return string(*mode)
+}
+
+func trailUnitArg(unit *model.TrailUnit) any {
+	if unit == nil {
+		return nil
+	}
+
+	return string(*unit)
+}
+
+func floatValue(value *float64) any {
+	if value == nil {
+		return nil
+	}
+
+	return *value
 }

@@ -14,12 +14,10 @@ import (
 )
 
 type StrategyUseCase interface {
-	Create(ctx context.Context, userID uuid.UUID, accountID uuid.UUID, input service.CreateStrategyInput) (*model.Strategy, error)
+	Create(ctx context.Context, userID uuid.UUID, accountID uuid.UUID, input service.StrategyInput) (*model.Strategy, error)
 	List(ctx context.Context, userID uuid.UUID, accountID uuid.UUID) ([]*model.Strategy, error)
 	Get(ctx context.Context, userID uuid.UUID, id uuid.UUID) (*model.Strategy, error)
-	Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, input service.UpdateStrategyInput) (*model.Strategy, error)
-	AddSymbol(ctx context.Context, userID uuid.UUID, strategyID uuid.UUID, input service.StrategySymbolInput) (*model.StrategySymbol, error)
-	DeleteSymbol(ctx context.Context, userID uuid.UUID, strategyID uuid.UUID, symbolID uuid.UUID) error
+	Update(ctx context.Context, userID uuid.UUID, id uuid.UUID, input service.StrategyInput) (*model.Strategy, error)
 	Delete(ctx context.Context, userID uuid.UUID, id uuid.UUID) error
 }
 
@@ -33,43 +31,44 @@ func NewStrategyHandler(strategyService StrategyUseCase) *StrategyHandler {
 	}
 }
 
-type StrategySymbolRequest struct {
-	Symbol       string   `json:"symbol" binding:"required"`
-	BrokerSymbol string   `json:"broker_symbol" binding:"required"`
-	Enabled      bool     `json:"enabled"`
-	Direction    *string  `json:"direction"`
-	Lot          float64  `json:"lot"`
-	TPMode       *string  `json:"tp_mode"`
-	TPValue      *float64 `json:"tp_value"`
-	SLMode       *string  `json:"sl_mode"`
-	SLValue      *float64 `json:"sl_value"`
-}
-
-type CreateStrategyRequest struct {
-	Name        string                  `json:"name" binding:"required"`
-	Description *string                 `json:"description"`
-	Symbols     []StrategySymbolRequest `json:"symbols" binding:"required,min=1,dive"`
-}
-
-type UpdateStrategyRequest struct {
-	Name        string                  `json:"name" binding:"required"`
-	Description *string                 `json:"description"`
-	Symbols     []StrategySymbolRequest `json:"symbols" binding:"required,min=1,dive"`
+// StrategyRequest is the per-symbol strategy configuration. One MT5 account
+// stores one strategy per symbol.
+type StrategyRequest struct {
+	Symbol          string   `json:"symbol" binding:"required"`
+	BrokerSymbol    string   `json:"broker_symbol" binding:"required"`
+	Enabled         bool     `json:"enabled"`
+	Direction       *string  `json:"direction" enums:"long,short,both"`
+	Lot             float64  `json:"lot"`
+	ExitMode        *string  `json:"exit_mode" enums:"tp_sl,trailing"`
+	TPMode          *string  `json:"tp_mode" enums:"pips,percentage,index_tp"`
+	TPValue         *float64 `json:"tp_value"`
+	SLMode          *string  `json:"sl_mode" enums:"pips,percentage"`
+	SLValue         *float64 `json:"sl_value"`
+	TrailMode       *string  `json:"trail_mode" enums:"distance,step,bep"`
+	TrailUnit       *string  `json:"trail_unit" enums:"points,pips"`
+	TrailDistance   *float64 `json:"trail_distance"`
+	TrailStep       *float64 `json:"trail_step"`
+	TrailActivation *float64 `json:"trail_activation"`
+	TrailFloor      *float64 `json:"trail_floor"`
+	TrailBETarget   *float64 `json:"trail_be_target"`
+	TrailBEOffset   *float64 `json:"trail_be_offset"`
+	OppositeClose   bool     `json:"opposite_close"`
 }
 
 // Create godoc
-// @Summary Create a MetaTrader strategy
-// @Description Create a strategy with per-symbol configuration for one MetaTrader account owned by the authenticated user.
+// @Summary Create a per-symbol strategy
+// @Description Create one symbol strategy for a MetaTrader account owned by the authenticated user.
 // @Tags MetaTrader Strategies
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param id path string true "MetaTrader Account ID"
-// @Param request body CreateStrategyRequest true "Strategy payload"
+// @Param request body StrategyRequest true "Strategy payload"
 // @Success 201 {object} response.Envelope{data=model.Strategy}
 // @Failure 400 {object} response.Envelope
 // @Failure 401 {object} response.Envelope
 // @Failure 404 {object} response.Envelope
+// @Failure 409 {object} response.Envelope
 // @Failure 500 {object} response.Envelope
 // @Router /api/v1/metatrader/accounts/{id}/strategies [post]
 func (h *StrategyHandler) Create(c *gin.Context) {
@@ -83,7 +82,7 @@ func (h *StrategyHandler) Create(c *gin.Context) {
 		return
 	}
 
-	var req CreateStrategyRequest
+	var req StrategyRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "invalid request body")
@@ -94,7 +93,7 @@ func (h *StrategyHandler) Create(c *gin.Context) {
 		c.Request.Context(),
 		userID,
 		accountID,
-		createStrategyInput(req),
+		strategyInput(req),
 	)
 	if err != nil {
 		h.handleStrategyError(c, err)
@@ -111,8 +110,8 @@ func (h *StrategyHandler) Create(c *gin.Context) {
 }
 
 // List godoc
-// @Summary List MetaTrader strategies
-// @Description List all strategies for one MetaTrader account owned by the authenticated user.
+// @Summary List per-symbol strategies
+// @Description List all symbol strategies for one MetaTrader account owned by the authenticated user.
 // @Tags MetaTrader Strategies
 // @Produce json
 // @Security BearerAuth
@@ -143,8 +142,8 @@ func (h *StrategyHandler) List(c *gin.Context) {
 }
 
 // Get godoc
-// @Summary Get a MetaTrader strategy
-// @Description Get one strategy owned by the authenticated user.
+// @Summary Get a per-symbol strategy
+// @Description Get one symbol strategy owned by the authenticated user.
 // @Tags MetaTrader Strategies
 // @Produce json
 // @Security BearerAuth
@@ -176,18 +175,19 @@ func (h *StrategyHandler) Get(c *gin.Context) {
 }
 
 // Update godoc
-// @Summary Update a MetaTrader strategy
-// @Description Update strategy fields and replace its per-symbol configuration. Only the owner may update.
+// @Summary Update a per-symbol strategy
+// @Description Update one symbol strategy owned by the authenticated user.
 // @Tags MetaTrader Strategies
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param id path string true "Strategy ID"
-// @Param request body UpdateStrategyRequest true "Strategy update payload"
+// @Param request body StrategyRequest true "Strategy update payload"
 // @Success 200 {object} response.Envelope{data=model.Strategy}
 // @Failure 400 {object} response.Envelope
 // @Failure 401 {object} response.Envelope
 // @Failure 404 {object} response.Envelope
+// @Failure 409 {object} response.Envelope
 // @Failure 500 {object} response.Envelope
 // @Router /api/v1/metatrader/strategies/{id} [put]
 func (h *StrategyHandler) Update(c *gin.Context) {
@@ -201,7 +201,7 @@ func (h *StrategyHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var req UpdateStrategyRequest
+	var req StrategyRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "invalid request body")
@@ -212,7 +212,7 @@ func (h *StrategyHandler) Update(c *gin.Context) {
 		c.Request.Context(),
 		userID,
 		strategyID,
-		updateStrategyInput(req),
+		strategyInput(req),
 	)
 	if err != nil {
 		h.handleStrategyError(c, err)
@@ -227,108 +227,9 @@ func (h *StrategyHandler) Update(c *gin.Context) {
 	response.Success(c, http.StatusOK, "MetaTrader strategy updated successfully", strategy)
 }
 
-// AddSymbol godoc
-// @Summary Add a symbol to a MetaTrader strategy
-// @Description Add one symbol configuration to an existing strategy owned by the authenticated user.
-// @Tags MetaTrader Strategies
-// @Accept json
-// @Produce json
-// @Security BearerAuth
-// @Param id path string true "Strategy ID"
-// @Param request body StrategySymbolRequest true "Strategy symbol payload"
-// @Success 201 {object} response.Envelope{data=model.StrategySymbol}
-// @Failure 400 {object} response.Envelope
-// @Failure 401 {object} response.Envelope
-// @Failure 404 {object} response.Envelope
-// @Failure 409 {object} response.Envelope
-// @Failure 500 {object} response.Envelope
-// @Router /api/v1/metatrader/strategies/{id}/symbols [post]
-func (h *StrategyHandler) AddSymbol(c *gin.Context) {
-	userID, ok := currentUserID(c)
-	if !ok {
-		return
-	}
-
-	strategyID, ok := parseStrategyID(c)
-	if !ok {
-		return
-	}
-
-	var req StrategySymbolRequest
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		response.BadRequest(c, "invalid request body")
-		return
-	}
-
-	symbol, err := h.strategyService.AddSymbol(
-		c.Request.Context(),
-		userID,
-		strategyID,
-		strategySymbolInput(req),
-	)
-	if err != nil {
-		h.handleStrategyError(c, err)
-		return
-	}
-
-	logging.FromContext(c.Request.Context()).Info(
-		"metatrader strategy symbol added",
-		"strategy_id", strategyID,
-		"symbol_id", symbol.ID,
-	)
-
-	response.Success(c, http.StatusCreated, "MetaTrader strategy symbol added successfully", symbol)
-}
-
-// DeleteSymbol godoc
-// @Summary Delete a symbol from a MetaTrader strategy
-// @Description Delete one symbol configuration from an existing strategy owned by the authenticated user.
-// @Tags MetaTrader Strategies
-// @Produce json
-// @Security BearerAuth
-// @Param id path string true "Strategy ID"
-// @Param symbol_id path string true "Strategy Symbol ID"
-// @Success 200 {object} response.Envelope
-// @Failure 400 {object} response.Envelope
-// @Failure 401 {object} response.Envelope
-// @Failure 404 {object} response.Envelope
-// @Failure 409 {object} response.Envelope
-// @Failure 500 {object} response.Envelope
-// @Router /api/v1/metatrader/strategies/{id}/symbols/{symbol_id} [delete]
-func (h *StrategyHandler) DeleteSymbol(c *gin.Context) {
-	userID, ok := currentUserID(c)
-	if !ok {
-		return
-	}
-
-	strategyID, ok := parseStrategyID(c)
-	if !ok {
-		return
-	}
-
-	symbolID, ok := parseStrategySymbolID(c)
-	if !ok {
-		return
-	}
-
-	if err := h.strategyService.DeleteSymbol(c.Request.Context(), userID, strategyID, symbolID); err != nil {
-		h.handleStrategyError(c, err)
-		return
-	}
-
-	logging.FromContext(c.Request.Context()).Info(
-		"metatrader strategy symbol deleted",
-		"strategy_id", strategyID,
-		"symbol_id", symbolID,
-	)
-
-	response.Success(c, http.StatusOK, "MetaTrader strategy symbol deleted successfully", nil)
-}
-
 // Delete godoc
-// @Summary Delete a MetaTrader strategy
-// @Description Delete a strategy owned by the authenticated user. Its symbol configuration is deleted as well.
+// @Summary Delete a per-symbol strategy
+// @Description Delete one symbol strategy owned by the authenticated user.
 // @Tags MetaTrader Strategies
 // @Produce json
 // @Security BearerAuth
@@ -373,65 +274,35 @@ func parseStrategyID(c *gin.Context) (uuid.UUID, bool) {
 	return id, true
 }
 
-func parseStrategySymbolID(c *gin.Context) (uuid.UUID, bool) {
-	id, err := uuid.Parse(c.Param("symbol_id"))
-	if err != nil {
-		response.BadRequest(c, "invalid strategy symbol id")
-		return uuid.Nil, false
-	}
-
-	return id, true
-}
-
-func createStrategyInput(req CreateStrategyRequest) service.CreateStrategyInput {
-	return service.CreateStrategyInput{
-		Name:        req.Name,
-		Description: req.Description,
-		Symbols:     strategySymbolInputs(req.Symbols),
-	}
-}
-
-func updateStrategyInput(req UpdateStrategyRequest) service.UpdateStrategyInput {
-	return service.UpdateStrategyInput{
-		Name:        req.Name,
-		Description: req.Description,
-		Symbols:     strategySymbolInputs(req.Symbols),
-	}
-}
-
-func strategySymbolInputs(symbols []StrategySymbolRequest) []service.StrategySymbolInput {
-	inputs := make([]service.StrategySymbolInput, 0, len(symbols))
-
-	for _, symbol := range symbols {
-		inputs = append(inputs, strategySymbolInput(symbol))
-	}
-
-	return inputs
-}
-
-func strategySymbolInput(symbol StrategySymbolRequest) service.StrategySymbolInput {
-	return service.StrategySymbolInput{
-		Symbol:       symbol.Symbol,
-		BrokerSymbol: symbol.BrokerSymbol,
-		Enabled:      symbol.Enabled,
-		Direction:    symbol.Direction,
-		Lot:          symbol.Lot,
-		TPMode:       symbol.TPMode,
-		TPValue:      symbol.TPValue,
-		SLMode:       symbol.SLMode,
-		SLValue:      symbol.SLValue,
+func strategyInput(req StrategyRequest) service.StrategyInput {
+	return service.StrategyInput{
+		Symbol:          req.Symbol,
+		BrokerSymbol:    req.BrokerSymbol,
+		Enabled:         req.Enabled,
+		Direction:       req.Direction,
+		Lot:             req.Lot,
+		ExitMode:        req.ExitMode,
+		TPMode:          req.TPMode,
+		TPValue:         req.TPValue,
+		SLMode:          req.SLMode,
+		SLValue:         req.SLValue,
+		TrailMode:       req.TrailMode,
+		TrailUnit:       req.TrailUnit,
+		TrailDistance:   req.TrailDistance,
+		TrailStep:       req.TrailStep,
+		TrailActivation: req.TrailActivation,
+		TrailFloor:      req.TrailFloor,
+		TrailBETarget:   req.TrailBETarget,
+		TrailBEOffset:   req.TrailBEOffset,
+		OppositeClose:   req.OppositeClose,
 	}
 }
 
 func (h *StrategyHandler) handleStrategyError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, service.ErrStrategyNameRequired),
-		errors.Is(err, service.ErrStrategyNameTooLong),
-		errors.Is(err, service.ErrStrategySymbolsRequired),
-		errors.Is(err, service.ErrStrategySymbolRequired),
+	case errors.Is(err, service.ErrStrategySymbolRequired),
 		errors.Is(err, service.ErrStrategySymbolTooLong),
 		errors.Is(err, service.ErrStrategySymbolHasSpaces),
-		errors.Is(err, service.ErrStrategySymbolDuplicate),
 		errors.Is(err, service.ErrBrokerSymbolRequired),
 		errors.Is(err, service.ErrBrokerSymbolTooLong),
 		errors.Is(err, service.ErrBrokerSymbolHasSpaces),
@@ -445,18 +316,26 @@ func (h *StrategyHandler) handleStrategyError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrStrategySLModeInvalid),
 		errors.Is(err, service.ErrStrategySLValueRequired),
 		errors.Is(err, service.ErrStrategySLValueUnexpected),
-		errors.Is(err, service.ErrStrategySLValueInvalid):
+		errors.Is(err, service.ErrStrategySLValueInvalid),
+		errors.Is(err, service.ErrStrategyExitModeInvalid),
+		errors.Is(err, service.ErrStrategyTrailModeInvalid),
+		errors.Is(err, service.ErrStrategyTrailUnitInvalid),
+		errors.Is(err, service.ErrStrategyTrailDistanceRequired),
+		errors.Is(err, service.ErrStrategyTrailDistanceInvalid),
+		errors.Is(err, service.ErrStrategyTrailStepRequired),
+		errors.Is(err, service.ErrStrategyTrailStepInvalid),
+		errors.Is(err, service.ErrStrategyTrailBETargetRequired),
+		errors.Is(err, service.ErrStrategyTrailBETargetInvalid),
+		errors.Is(err, service.ErrStrategyTrailValueInvalid):
 
 		response.BadRequest(c, err.Error())
 
 	case errors.Is(err, service.ErrAccountNotFound),
-		errors.Is(err, service.ErrStrategyNotFound),
-		errors.Is(err, service.ErrStrategySymbolNotFound):
+		errors.Is(err, service.ErrStrategyNotFound):
 
 		response.NotFound(c, err.Error())
 
-	case errors.Is(err, service.ErrStrategySymbolAlreadyExists),
-		errors.Is(err, service.ErrStrategyLastSymbol):
+	case errors.Is(err, service.ErrStrategyAlreadyExists):
 		response.Conflict(c, err.Error())
 
 	default:

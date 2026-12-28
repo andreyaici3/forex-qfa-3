@@ -56,6 +56,12 @@ definitions:
         type: string
       broker:
         type: string
+      currency:
+        enum:
+        - USD
+        - IDR
+        - USC
+        type: string
       login:
         type: string
       name:
@@ -101,21 +107,6 @@ definitions:
     required:
     - channel_id
     type: object
-  handler.CreateStrategyRequest:
-    properties:
-      description:
-        type: string
-      name:
-        type: string
-      symbols:
-        items:
-          $ref: '#/definitions/handler.StrategySymbolRequest'
-        minItems: 1
-        type: array
-    required:
-    - name
-    - symbols
-    type: object
   handler.LoginRequest:
     properties:
       email:
@@ -146,26 +137,67 @@ definitions:
     - name
     - password
     type: object
-  handler.StrategySymbolRequest:
+  handler.StrategyRequest:
     properties:
       broker_symbol:
         type: string
       direction:
+        enum:
+        - long
+        - short
+        - both
         type: string
       enabled:
         type: boolean
+      exit_mode:
+        enum:
+        - tp_sl
+        - trailing
+        type: string
       lot:
         type: number
+      opposite_close:
+        type: boolean
       sl_mode:
+        enum:
+        - pips
+        - percentage
         type: string
       sl_value:
         type: number
       symbol:
         type: string
       tp_mode:
+        enum:
+        - pips
+        - percentage
+        - index_tp
         type: string
       tp_value:
         type: number
+      trail_activation:
+        type: number
+      trail_be_offset:
+        type: number
+      trail_be_target:
+        type: number
+      trail_distance:
+        type: number
+      trail_floor:
+        type: number
+      trail_mode:
+        enum:
+        - distance
+        - step
+        - bep
+        type: string
+      trail_step:
+        type: number
+      trail_unit:
+        enum:
+        - points
+        - pips
+        type: string
     required:
     - broker_symbol
     - symbol
@@ -173,6 +205,12 @@ definitions:
   handler.UpdateAccountRequest:
     properties:
       broker:
+        type: string
+      currency:
+        enum:
+        - USD
+        - IDR
+        - USC
         type: string
       name:
         type: string
@@ -198,21 +236,6 @@ definitions:
     - name
     - slug
     type: object
-  handler.UpdateStrategyRequest:
-    properties:
-      description:
-        type: string
-      name:
-        type: string
-      symbols:
-        items:
-          $ref: '#/definitions/handler.StrategySymbolRequest'
-        minItems: 1
-        type: array
-    required:
-    - name
-    - symbols
-    type: object
   model.Account:
     properties:
       account_type:
@@ -221,6 +244,13 @@ definitions:
         type: string
       created_at:
         type: string
+      currency:
+        allOf:
+        - $ref: '#/definitions/model.Currency'
+        enum:
+        - USD
+        - IDR
+        - USC
       expires_at:
         type: string
       id:
@@ -448,6 +478,16 @@ definitions:
       uses_count:
         type: integer
     type: object
+  model.Currency:
+    enum:
+    - USD
+    - IDR
+    - USC
+    type: string
+    x-enum-varnames:
+    - CurrencyUSD
+    - CurrencyIDR
+    - CurrencyUSC
   model.Direction:
     enum:
     - long
@@ -458,6 +498,14 @@ definitions:
     - DirectionLong
     - DirectionShort
     - DirectionBoth
+  model.ExitMode:
+    enum:
+    - tp_sl
+    - trailing
+    type: string
+    x-enum-varnames:
+    - ExitModeTPSL
+    - ExitModeTrailing
   model.Role:
     enum:
     - member
@@ -478,45 +526,54 @@ definitions:
     properties:
       account_id:
         type: string
-      created_at:
-        type: string
-      description:
-        type: string
-      id:
-        type: string
-      name:
-        type: string
-      symbols:
-        items:
-          $ref: '#/definitions/model.StrategySymbol'
-        type: array
-      updated_at:
-        type: string
-    type: object
-  model.StrategySymbol:
-    properties:
       broker_symbol:
+        type: string
+      created_at:
         type: string
       direction:
         $ref: '#/definitions/model.Direction'
       enabled:
         type: boolean
+      exit_mode:
+        allOf:
+        - $ref: '#/definitions/model.ExitMode'
+        enum:
+        - tp_sl
+        - trailing
       id:
         type: string
       lot:
         type: number
+      opposite_close:
+        type: boolean
       sl_mode:
         $ref: '#/definitions/model.SLMode'
       sl_value:
         type: number
-      strategy_id:
-        type: string
       symbol:
         type: string
       tp_mode:
         $ref: '#/definitions/model.TPMode'
       tp_value:
         type: number
+      trail_activation:
+        type: number
+      trail_be_offset:
+        type: number
+      trail_be_target:
+        type: number
+      trail_distance:
+        type: number
+      trail_floor:
+        type: number
+      trail_mode:
+        $ref: '#/definitions/model.TrailMode'
+      trail_step:
+        type: number
+      trail_unit:
+        $ref: '#/definitions/model.TrailUnit'
+      updated_at:
+        type: string
     type: object
   model.Subscription:
     properties:
@@ -584,6 +641,24 @@ definitions:
     - TPModePips
     - TPModePercentage
     - TPModeIndex
+  model.TrailMode:
+    enum:
+    - distance
+    - step
+    - bep
+    type: string
+    x-enum-varnames:
+    - TrailModeDistance
+    - TrailModeStep
+    - TrailModeBEP
+  model.TrailUnit:
+    enum:
+    - points
+    - pips
+    type: string
+    x-enum-varnames:
+    - TrailUnitPoints
+    - TrailUnitPips
   model.User:
     properties:
       created_at:
@@ -1802,8 +1877,8 @@ paths:
       - MetaTrader Bridges
   /api/v1/metatrader/accounts/{id}/strategies:
     get:
-      description: List all strategies for one MetaTrader account owned by the authenticated
-        user.
+      description: List all symbol strategies for one MetaTrader account owned by
+        the authenticated user.
       parameters:
       - description: MetaTrader Account ID
         in: path
@@ -1838,14 +1913,14 @@ paths:
             $ref: '#/definitions/response.Envelope'
       security:
       - BearerAuth: []
-      summary: List MetaTrader strategies
+      summary: List per-symbol strategies
       tags:
       - MetaTrader Strategies
     post:
       consumes:
       - application/json
-      description: Create a strategy with per-symbol configuration for one MetaTrader
-        account owned by the authenticated user.
+      description: Create one symbol strategy for a MetaTrader account owned by the
+        authenticated user.
       parameters:
       - description: MetaTrader Account ID
         in: path
@@ -1857,7 +1932,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/handler.CreateStrategyRequest'
+          $ref: '#/definitions/handler.StrategyRequest'
       produces:
       - application/json
       responses:
@@ -1882,19 +1957,22 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.Envelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.Envelope'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.Envelope'
       security:
       - BearerAuth: []
-      summary: Create a MetaTrader strategy
+      summary: Create a per-symbol strategy
       tags:
       - MetaTrader Strategies
   /api/v1/metatrader/strategies/{id}:
     delete:
-      description: Delete a strategy owned by the authenticated user. Its symbol configuration
-        is deleted as well.
+      description: Delete one symbol strategy owned by the authenticated user.
       parameters:
       - description: Strategy ID
         in: path
@@ -1926,11 +2004,11 @@ paths:
             $ref: '#/definitions/response.Envelope'
       security:
       - BearerAuth: []
-      summary: Delete a MetaTrader strategy
+      summary: Delete a per-symbol strategy
       tags:
       - MetaTrader Strategies
     get:
-      description: Get one strategy owned by the authenticated user.
+      description: Get one symbol strategy owned by the authenticated user.
       parameters:
       - description: Strategy ID
         in: path
@@ -1967,14 +2045,13 @@ paths:
             $ref: '#/definitions/response.Envelope'
       security:
       - BearerAuth: []
-      summary: Get a MetaTrader strategy
+      summary: Get a per-symbol strategy
       tags:
       - MetaTrader Strategies
     put:
       consumes:
       - application/json
-      description: Update strategy fields and replace its per-symbol configuration.
-        Only the owner may update.
+      description: Update one symbol strategy owned by the authenticated user.
       parameters:
       - description: Strategy ID
         in: path
@@ -1986,7 +2063,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/handler.UpdateStrategyRequest'
+          $ref: '#/definitions/handler.StrategyRequest'
       produces:
       - application/json
       responses:
@@ -2011,57 +2088,6 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.Envelope'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.Envelope'
-      security:
-      - BearerAuth: []
-      summary: Update a MetaTrader strategy
-      tags:
-      - MetaTrader Strategies
-  /api/v1/metatrader/strategies/{id}/symbols:
-    post:
-      consumes:
-      - application/json
-      description: Add one symbol configuration to an existing strategy owned by the
-        authenticated user.
-      parameters:
-      - description: Strategy ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Strategy symbol payload
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/handler.StrategySymbolRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            allOf:
-            - $ref: '#/definitions/response.Envelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/model.StrategySymbol'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.Envelope'
         "409":
           description: Conflict
           schema:
@@ -2072,54 +2098,7 @@ paths:
             $ref: '#/definitions/response.Envelope'
       security:
       - BearerAuth: []
-      summary: Add a symbol to a MetaTrader strategy
-      tags:
-      - MetaTrader Strategies
-  /api/v1/metatrader/strategies/{id}/symbols/{symbol_id}:
-    delete:
-      description: Delete one symbol configuration from an existing strategy owned
-        by the authenticated user.
-      parameters:
-      - description: Strategy ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Strategy Symbol ID
-        in: path
-        name: symbol_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/response.Envelope'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.Envelope'
-      security:
-      - BearerAuth: []
-      summary: Delete a symbol from a MetaTrader strategy
+      summary: Update a per-symbol strategy
       tags:
       - MetaTrader Strategies
   /api/v1/subscription-codes/{id}:

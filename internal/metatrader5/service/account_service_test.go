@@ -137,6 +137,7 @@ func validCreateInput() CreateAccountInput {
 		Server:      "MetaQuotes-Demo",
 		Broker:      "MetaQuotes",
 		AccountType: model.AccountTypeDemo,
+		Currency:    model.CurrencyUSD,
 	}
 }
 
@@ -193,6 +194,88 @@ func TestCreateValidationErrors(t *testing.T) {
 				t.Fatalf("expected %v, got %v", test.want, err)
 			}
 		})
+	}
+}
+
+func TestCreateCurrency(t *testing.T) {
+	tests := []struct {
+		name     string
+		currency model.Currency
+		want     model.Currency
+		wantErr  error
+	}{
+		{name: "empty defaults to USD", currency: "", want: model.CurrencyUSD},
+		{name: "lowercase idr normalized", currency: "idr", want: model.CurrencyIDR},
+		{name: "usc accepted", currency: model.CurrencyUSC, want: model.CurrencyUSC},
+		{name: "invalid rejected", currency: "EUR", wantErr: ErrCurrencyInvalid},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			svc := newTestService(newMockAccountRepository())
+			input := validCreateInput()
+			input.Currency = test.currency
+
+			account, err := svc.Create(context.Background(), uuid.New(), input)
+			if test.wantErr != nil {
+				if !errors.Is(err, test.wantErr) {
+					t.Fatalf("expected %v, got %v", test.wantErr, err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+
+			if account.Currency != test.want {
+				t.Fatalf("expected currency %q, got %q", test.want, account.Currency)
+			}
+		})
+	}
+}
+
+func TestUpdateCurrency(t *testing.T) {
+	repo := newMockAccountRepository()
+	svc := newTestService(repo)
+	userID := uuid.New()
+
+	account, err := svc.Create(context.Background(), userID, validCreateInput())
+	if err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+
+	updated, err := svc.Update(context.Background(), userID, account.ID, UpdateAccountInput{
+		Name:     account.Name,
+		Broker:   account.Broker,
+		Currency: model.CurrencyIDR,
+	})
+	if err != nil {
+		t.Fatalf("update account: %v", err)
+	}
+
+	if updated.Currency != model.CurrencyIDR {
+		t.Fatalf("expected currency IDR, got %q", updated.Currency)
+	}
+
+	unchanged, err := svc.Update(context.Background(), userID, account.ID, UpdateAccountInput{
+		Name:   account.Name,
+		Broker: account.Broker,
+	})
+	if err != nil {
+		t.Fatalf("update account: %v", err)
+	}
+
+	if unchanged.Currency != model.CurrencyIDR {
+		t.Fatalf("expected currency to stay IDR, got %q", unchanged.Currency)
+	}
+
+	if _, err := svc.Update(context.Background(), userID, account.ID, UpdateAccountInput{
+		Name:     account.Name,
+		Broker:   account.Broker,
+		Currency: "EUR",
+	}); !errors.Is(err, ErrCurrencyInvalid) {
+		t.Fatalf("expected ErrCurrencyInvalid, got %v", err)
 	}
 }
 

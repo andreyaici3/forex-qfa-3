@@ -13,10 +13,10 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import Grid from '@mui/material/Grid';
 import InputLabel from '@mui/material/InputLabel';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
-import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import Table from '@mui/material/Table';
@@ -26,43 +26,60 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 
 import AddIcon from '@mui/icons-material/Add';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
-import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
-import PowerSettingsNewOutlinedIcon from '@mui/icons-material/PowerSettingsNewOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
-import { bridgeApi, mt5Api } from 'api/client';
+import { mt5Api } from 'api/client';
 
-const emptyForm = {
-  label: '',
+const emptyAccountForm = {
+  name: '',
   broker: '',
   login: '',
   server: '',
-  mt5_password: '',
-  enabled: true
+  password: '',
+  account_type: 'demo',
+  currency: 'USD'
 };
 
-const emptyStrategy = {
+const currencyOptions = [
+  { value: 'USD', label: 'USD' },
+  { value: 'IDR', label: 'IDR' },
+  { value: 'USC', label: 'USC' }
+];
+
+const emptyStrategyForm = () => ({
   symbol: '',
   broker_symbol: '',
   direction: 'both',
-  volume: '0.10',
-  enabled: true
-};
+  lot: '0.10',
+  enabled: true,
+  exit_mode: 'tp_sl',
+  tp_mode: '',
+  tp_value: '',
+  sl_mode: '',
+  sl_value: '',
+  trail_mode: 'distance',
+  trail_unit: 'points',
+  trail_distance: '',
+  trail_step: '0',
+  trail_activation: '0',
+  trail_floor: '0',
+  trail_be_target: '',
+  trail_be_offset: '0',
+  opposite_close: false
+});
 
 const directionLabels = {
-  buy_only: 'Buy Only',
-  sell_only: 'Sell Only',
+  long: 'Long',
+  short: 'Short',
   both: 'Both'
 };
 
@@ -70,35 +87,84 @@ function directionLabel(value) {
   return directionLabels[value] || 'Both';
 }
 
+function isExpired(acc) {
+  return Boolean(acc.expires_at) && new Date(acc.expires_at).getTime() < Date.now();
+}
+
 function statusChip(acc) {
-  if (!acc.enabled) return { label: 'Nonaktif', color: 'default' };
-  if (acc.is_active) return { label: 'Aktif', color: 'success' };
-  return { label: 'Expired', color: 'warning' };
+  if (isExpired(acc)) return { label: 'Expired', color: 'error' };
+  if (acc.account_type === 'live') return { label: 'Live', color: 'warning' };
+  return { label: 'Demo', color: 'info' };
 }
 
 function formatDate(v) {
   return v ? new Date(v).toLocaleString('id-ID') : '-';
 }
 
-function accountPayload(acc, overrides = {}) {
-  return {
-    label: acc.label,
-    broker: acc.broker,
-    login: acc.login,
-    server: acc.server,
-    enabled: acc.enabled,
-    ...overrides
-  };
-}
-
-function initials(label) {
-  return (label || 'MT')
+function initials(name) {
+  return (name || 'MT')
     .trim()
     .split(/\s+/)
     .slice(0, 2)
     .map((s) => s[0])
     .join('')
     .toUpperCase();
+}
+
+function optionalNumberString(value, fallback = '') {
+  return value !== undefined && value !== null ? String(value) : fallback;
+}
+
+function strategyToForm(strategy) {
+  return {
+    symbol: strategy.symbol || '',
+    broker_symbol: strategy.broker_symbol || '',
+    direction: strategy.direction || 'both',
+    lot: optionalNumberString(strategy.lot, '0.10'),
+    enabled: Boolean(strategy.enabled),
+    exit_mode: strategy.exit_mode || 'tp_sl',
+    tp_mode: strategy.tp_mode || '',
+    tp_value: optionalNumberString(strategy.tp_value),
+    sl_mode: strategy.sl_mode || '',
+    sl_value: optionalNumberString(strategy.sl_value),
+    trail_mode: strategy.trail_mode || 'distance',
+    trail_unit: strategy.trail_unit || 'points',
+    trail_distance: optionalNumberString(strategy.trail_distance),
+    trail_step: optionalNumberString(strategy.trail_step, '0'),
+    trail_activation: optionalNumberString(strategy.trail_activation, '0'),
+    trail_floor: optionalNumberString(strategy.trail_floor, '0'),
+    trail_be_target: optionalNumberString(strategy.trail_be_target),
+    trail_be_offset: optionalNumberString(strategy.trail_be_offset, '0'),
+    opposite_close: Boolean(strategy.opposite_close)
+  };
+}
+
+function symbolExitLabel(sym) {
+  if (sym.exit_mode === 'trailing') {
+    const parts = [`Trailing ${sym.trail_mode || 'distance'} (${sym.trail_unit || 'points'})`];
+    if (sym.trail_mode === 'distance' && sym.trail_distance !== undefined && sym.trail_distance !== null) {
+      parts.push(`distance ${sym.trail_distance}`);
+    }
+    if ((sym.trail_mode === 'distance' || sym.trail_mode === 'step') && sym.trail_step !== undefined && sym.trail_step !== null) {
+      parts.push(`step ${sym.trail_step}`);
+    }
+    if ((sym.trail_mode === 'distance' || sym.trail_mode === 'step') && sym.trail_activation !== undefined && sym.trail_activation !== null) {
+      parts.push(`activation ${sym.trail_activation}`);
+    }
+    if ((sym.trail_mode === 'distance' || sym.trail_mode === 'step') && sym.trail_floor !== undefined && sym.trail_floor !== null) {
+      parts.push(`floor ${sym.trail_floor}`);
+    }
+    if (sym.trail_mode === 'bep') {
+      parts.push(`BE target ${sym.trail_be_target ?? 0}`);
+      parts.push(`BE offset ${sym.trail_be_offset ?? 0}`);
+    }
+    return parts.join(' · ');
+  }
+
+  const parts = [];
+  if (sym.tp_mode) parts.push(`TP ${sym.tp_mode} ${sym.tp_value}`);
+  if (sym.sl_mode) parts.push(`SL ${sym.sl_mode} ${sym.sl_value}`);
+  return parts.join(' · ');
 }
 
 function SummaryTile({ label, value, color }) {
@@ -130,14 +196,13 @@ function InfoRow({ icon, label, children }) {
 
 export default function Mt5Accounts() {
   const [accounts, setAccounts] = useState([]);
-  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(emptyAccountForm);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -150,24 +215,15 @@ export default function Mt5Accounts() {
   const [stratBusyId, setStratBusyId] = useState('');
   const [stratFormOpen, setStratFormOpen] = useState(false);
   const [stratEditing, setStratEditing] = useState(null);
-  const [stratForm, setStratForm] = useState(emptyStrategy);
+  const [stratForm, setStratForm] = useState(emptyStrategyForm);
   const [stratFormError, setStratFormError] = useState('');
   const [stratSaving, setStratSaving] = useState(false);
-
-  // Check health / check akun bridge
-  const [checking, setChecking] = useState('');
-  const [checkOpen, setCheckOpen] = useState(false);
-  const [checkType, setCheckType] = useState('');
-  const [checkAccount, setCheckAccount] = useState(null);
-  const [checkData, setCheckData] = useState(null);
-  const [checkError, setCheckError] = useState('');
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const [list, sum] = await Promise.all([mt5Api.list(), mt5Api.licenseSummary()]);
-      setAccounts(list?.accounts || []);
-      setSummary(sum);
+      const data = await mt5Api.list();
+      setAccounts(Array.isArray(data) ? data : data?.accounts || []);
     } catch (err) {
       setError(err.message || 'Gagal memuat akun MT5');
     } finally {
@@ -181,7 +237,7 @@ export default function Mt5Accounts() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({ ...emptyAccountForm });
     setFormError('');
     setDialogOpen(true);
   };
@@ -189,12 +245,13 @@ export default function Mt5Accounts() {
   const openEdit = (acc) => {
     setEditing(acc);
     setForm({
-      label: acc.label || '',
+      name: acc.name || '',
       broker: acc.broker || '',
       login: acc.login || '',
       server: acc.server || '',
-      mt5_password: '',
-      enabled: Boolean(acc.enabled)
+      password: '',
+      account_type: acc.account_type || 'demo',
+      currency: acc.currency || 'USD'
     });
     setFormError('');
     setDialogOpen(true);
@@ -205,17 +262,48 @@ export default function Mt5Accounts() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setFormError('');
-    setSaving(true);
-    const payload = {
-      label: form.label.trim(),
-      broker: form.broker.trim(),
-      login: form.login.trim(),
-      server: form.server.trim(),
-      enabled: Boolean(form.enabled)
-    };
-    if (form.mt5_password !== '') {
-      payload.mt5_password = form.mt5_password;
+
+    const name = form.name.trim();
+    const broker = form.broker.trim();
+    const login = form.login.trim();
+    const server = form.server.trim();
+
+    if (!name) {
+      setFormError('Nama akun wajib diisi');
+      return;
     }
+    if (!broker) {
+      setFormError('Broker wajib diisi');
+      return;
+    }
+    if (!editing) {
+      if (!login) {
+        setFormError('Login MT5 wajib diisi');
+        return;
+      }
+      if (!server) {
+        setFormError('Server MT5 wajib diisi');
+        return;
+      }
+      if (!form.password) {
+        setFormError('Password MT5 wajib diisi');
+        return;
+      }
+    }
+    if (!currencyOptions.some((option) => option.value === form.currency)) {
+      setFormError('Jenis mata uang tidak valid');
+      return;
+    }
+
+    const payload = editing
+      ? { name, broker, currency: form.currency }
+      : { name, broker, login, server, password: form.password, account_type: form.account_type, currency: form.currency };
+
+    if (editing && form.password !== '') {
+      payload.password = form.password;
+    }
+
+    setSaving(true);
     try {
       if (editing) {
         await mt5Api.update(editing.id, payload);
@@ -231,21 +319,8 @@ export default function Mt5Accounts() {
     }
   };
 
-  const handleToggle = async (acc) => {
-    setBusyId(acc.id);
-    setError('');
-    try {
-      await mt5Api.update(acc.id, accountPayload(acc, { enabled: !acc.enabled }));
-      await load();
-    } catch (err) {
-      setError(err.message || 'Gagal mengubah status akun');
-    } finally {
-      setBusyId('');
-    }
-  };
-
   const handleDelete = async (acc) => {
-    if (!window.confirm(`Hapus akun MT5 "${acc.label}"?`)) return;
+    if (!window.confirm(`Hapus akun MT5 "${acc.name}"?`)) return;
     setBusyId(acc.id);
     setError('');
     try {
@@ -258,29 +333,12 @@ export default function Mt5Accounts() {
     }
   };
 
-  const openCheck = async (acc, type) => {
-    setChecking(`${acc.id}:${type}`);
-    setCheckAccount(acc);
-    setCheckType(type);
-    setCheckData(null);
-    setCheckError('');
-    setCheckOpen(true);
-    try {
-      const data = type === 'health' ? await bridgeApi.memberHealth(acc.id) : await bridgeApi.memberAccount(acc.id);
-      setCheckData(data);
-    } catch (err) {
-      setCheckError(err.message || (type === 'health' ? 'Gagal check health bridge' : 'Gagal check akun MT5'));
-    } finally {
-      setChecking('');
-    }
-  };
-
   const loadStrategies = useCallback(async (accountId) => {
     setStratLoading(true);
     setStratError('');
     try {
       const data = await mt5Api.strategyList(accountId);
-      setStrategies(data?.strategies || []);
+      setStrategies(Array.isArray(data) ? data : data?.strategies || []);
     } catch (err) {
       setStratError(err.message || 'Gagal memuat strategy');
     } finally {
@@ -291,47 +349,158 @@ export default function Mt5Accounts() {
   const openStrategies = (acc) => {
     setStratAccount(acc);
     setStrategies([]);
+    setStratError('');
     setStratOpen(true);
     loadStrategies(acc.id);
   };
 
   const openAddStrategy = () => {
     setStratEditing(null);
-    setStratForm(emptyStrategy);
+    setStratForm(emptyStrategyForm());
     setStratFormError('');
     setStratFormOpen(true);
   };
 
-  const openEditStrategy = (st) => {
-    setStratEditing(st);
-    setStratForm({
-      symbol: st.symbol || '',
-      broker_symbol: st.broker_symbol || '',
-      direction: st.direction || 'both',
-      volume: String(st.volume ?? ''),
-      enabled: Boolean(st.enabled)
+  const openEditStrategy = (strategy) => {
+    setStratEditing(strategy);
+    setStratForm(strategyToForm(strategy));
+    setStratFormError('');
+    setStratFormOpen(true);
+  };
+
+  const setStratField = (name, value) => {
+    setStratForm((prev) => {
+      const next = { ...prev, [name]: value };
+      if (name === 'tp_mode' && value === '') next.tp_value = '';
+      if (name === 'sl_mode' && value === '') next.sl_value = '';
+      return next;
     });
-    setStratFormError('');
-    setStratFormOpen(true);
   };
-
-  const setStratField = (name, value) => setStratForm((prev) => ({ ...prev, [name]: value }));
 
   const handleSubmitStrategy = async (event) => {
     event.preventDefault();
     if (!stratAccount) return;
     setStratFormError('');
-    setStratSaving(true);
+
+    const symbol = stratForm.symbol.trim();
+    const brokerSymbol = stratForm.broker_symbol.trim();
+    const lot = Number(stratForm.lot);
+
+    if (!symbol) {
+      setStratFormError('Symbol signal wajib diisi');
+      return;
+    }
+    if (!brokerSymbol) {
+      setStratFormError('Broker symbol wajib diisi');
+      return;
+    }
+    if (!Number.isFinite(lot) || lot <= 0) {
+      setStratFormError('Lot harus lebih besar dari 0');
+      return;
+    }
+
+    const exitMode = stratForm.exit_mode || 'tp_sl';
     const payload = {
-      symbol: stratForm.symbol.trim(),
-      broker_symbol: stratForm.broker_symbol.trim(),
-      direction: stratForm.direction,
-      volume: Number(stratForm.volume),
-      enabled: Boolean(stratForm.enabled)
+      symbol,
+      broker_symbol: brokerSymbol,
+      enabled: Boolean(stratForm.enabled),
+      direction: stratForm.direction || 'both',
+      lot,
+      exit_mode: exitMode,
+      opposite_close: Boolean(stratForm.opposite_close)
     };
+
+    if (exitMode === 'trailing') {
+      const trailMode = stratForm.trail_mode || 'distance';
+      const trailUnit = stratForm.trail_unit || 'points';
+      if (!['distance', 'step', 'bep'].includes(trailMode)) {
+        setStratFormError('Jenis trailing tidak valid');
+        return;
+      }
+      if (!['points', 'pips'].includes(trailUnit)) {
+        setStratFormError('Satuan trailing tidak valid');
+        return;
+      }
+
+      payload.trail_mode = trailMode;
+      payload.trail_unit = trailUnit;
+
+      if (trailMode === 'distance') {
+        const distance = Number(stratForm.trail_distance);
+        const step = Number(stratForm.trail_step || 0);
+        const activation = Number(stratForm.trail_activation || 0);
+        const floor = Number(stratForm.trail_floor || 0);
+        if (!Number.isFinite(distance) || distance <= 0) {
+          setStratFormError('Trail distance harus lebih besar dari 0');
+          return;
+        }
+        if (!Number.isFinite(step) || step < 0 || !Number.isFinite(activation) || activation < 0 || !Number.isFinite(floor) || floor < 0) {
+          setStratFormError('Trail step/activation/floor tidak boleh negatif');
+          return;
+        }
+        payload.trail_distance = distance;
+        payload.trail_step = step;
+        payload.trail_activation = activation;
+        payload.trail_floor = floor;
+      } else if (trailMode === 'step') {
+        const step = Number(stratForm.trail_step);
+        const activation = Number(stratForm.trail_activation || 0);
+        const floor = Number(stratForm.trail_floor || 0);
+        if (!Number.isFinite(step) || step <= 0) {
+          setStratFormError('Trail step harus lebih besar dari 0');
+          return;
+        }
+        if (!Number.isFinite(activation) || activation < 0 || !Number.isFinite(floor) || floor < 0) {
+          setStratFormError('Trail activation/floor tidak boleh negatif');
+          return;
+        }
+        payload.trail_step = step;
+        payload.trail_activation = activation;
+        payload.trail_floor = floor;
+      } else {
+        const beTarget = Number(stratForm.trail_be_target);
+        const beOffset = Number(stratForm.trail_be_offset || 0);
+        if (!Number.isFinite(beTarget) || beTarget <= 0) {
+          setStratFormError('BE target harus lebih besar dari 0');
+          return;
+        }
+        if (!Number.isFinite(beOffset) || beOffset < 0) {
+          setStratFormError('BE offset tidak boleh negatif');
+          return;
+        }
+        payload.trail_be_target = beTarget;
+        payload.trail_be_offset = beOffset;
+      }
+    } else {
+      if (stratForm.tp_mode) {
+        const tpValue = Number(stratForm.tp_value);
+        if (!Number.isFinite(tpValue) || tpValue <= 0) {
+          setStratFormError('TP value harus lebih besar dari 0');
+          return;
+        }
+        if (stratForm.tp_mode === 'index_tp' && (!Number.isInteger(tpValue) || tpValue < 1)) {
+          setStratFormError('TP index harus bilangan bulat minimal 1');
+          return;
+        }
+        payload.tp_mode = stratForm.tp_mode;
+        payload.tp_value = tpValue;
+      }
+
+      if (stratForm.sl_mode) {
+        const slValue = Number(stratForm.sl_value);
+        if (!Number.isFinite(slValue) || slValue <= 0) {
+          setStratFormError('SL value harus lebih besar dari 0');
+          return;
+        }
+        payload.sl_mode = stratForm.sl_mode;
+        payload.sl_value = slValue;
+      }
+    }
+
+    setStratSaving(true);
     try {
       if (stratEditing) {
-        await mt5Api.strategyUpdate(stratAccount.id, stratEditing.id, payload);
+        await mt5Api.strategyUpdate(stratEditing.id, payload);
       } else {
         await mt5Api.strategyCreate(stratAccount.id, payload);
       }
@@ -344,13 +513,13 @@ export default function Mt5Accounts() {
     }
   };
 
-  const handleDeleteStrategy = async (st) => {
+  const handleDeleteStrategy = async (strategy) => {
     if (!stratAccount) return;
-    if (!window.confirm(`Hapus strategy ${st.symbol}?`)) return;
-    setStratBusyId(st.id);
+    if (!window.confirm(`Hapus strategy symbol "${strategy.symbol}"?`)) return;
+    setStratBusyId(strategy.id);
     setStratError('');
     try {
-      await mt5Api.strategyDelete(stratAccount.id, st.id);
+      await mt5Api.strategyDelete(strategy.id);
       await loadStrategies(stratAccount.id);
     } catch (err) {
       setStratError(err.message || 'Gagal menghapus strategy');
@@ -358,6 +527,11 @@ export default function Mt5Accounts() {
       setStratBusyId('');
     }
   };
+
+  const totalAccounts = accounts.length;
+  const demoAccounts = accounts.filter((a) => a.account_type === 'demo').length;
+  const liveAccounts = accounts.filter((a) => a.account_type === 'live').length;
+  const expiredAccounts = accounts.filter(isExpired).length;
 
   return (
     <MainCard
@@ -371,39 +545,19 @@ export default function Mt5Accounts() {
       <Stack spacing={2.5}>
         {error && <Alert severity="error">{error}</Alert>}
 
-        {summary && (
-          <Alert
-            severity={summary.is_subscriber_active ? 'success' : 'info'}
-            icon={false}
-            sx={{ '& .MuiAlert-message': { width: '100%' } }}
-          >
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-              <Typography variant="subtitle2">
-                {(summary.is_subscriber_active ? 'Langganan aktif — ' : 'Langganan belum aktif — ') +
-                  `${summary.total_accounts ?? 0} akun MT5 terdaftar`}
-              </Typography>
-              <Chip
-                size="small"
-                label={summary.is_subscriber_active ? 'Aktif' : 'Belum aktif'}
-                color={summary.is_subscriber_active ? 'success' : 'default'}
-              />
-            </Stack>
-          </Alert>
-        )}
-
-        {summary && (
+        {!loading && (
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Total Akun" value={summary.total_accounts ?? 0} />
+              <SummaryTile label="Total Akun" value={totalAccounts} />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Aktif" value={summary.active_accounts ?? 0} color="success.main" />
+              <SummaryTile label="Demo" value={demoAccounts} color="info.main" />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Expired" value={summary.expired_accounts ?? 0} color="warning.main" />
+              <SummaryTile label="Live" value={liveAccounts} color="warning.main" />
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <SummaryTile label="Nonaktif" value={summary.disabled_accounts ?? 0} color="text.secondary" />
+              <SummaryTile label="Expired" value={expiredAccounts} color="error.main" />
             </Grid>
           </Grid>
         )}
@@ -416,7 +570,7 @@ export default function Mt5Accounts() {
               <AccountBalanceWalletOutlinedIcon color="disabled" sx={{ fontSize: 44 }} />
               <Typography variant="h5">Belum ada akun MT5</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ maxWidth: 420 }}>
-                Tambahkan akun MT5 terlebih dahulu, lalu atur mapping symbol dan lot/volume lewat menu Strategy.
+                Tambahkan akun MT5 terlebih dahulu, lalu atur mapping symbol dan lot melalui menu Strategy.
               </Typography>
               <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate}>
                 Tambah Akun MT5
@@ -427,9 +581,6 @@ export default function Mt5Accounts() {
           <Grid container spacing={2}>
             {accounts.map((acc) => {
               const chip = statusChip(acc);
-              const bridgeText = acc.bridge_host
-                ? `${acc.bridge_scheme || 'http'}://${acc.bridge_host}${acc.bridge_port ? `:${acc.bridge_port}` : ''}${acc.bridge_path || ''}`
-                : null;
               return (
                 <Grid key={acc.id} size={{ xs: 12, md: 6, xl: 4 }}>
                   <Card
@@ -447,24 +598,24 @@ export default function Mt5Accounts() {
                         <Stack direction="row" spacing={1.5} alignItems="center">
                           <Avatar
                             sx={{
-                              bgcolor: acc.is_active ? 'success.light' : 'grey.200',
-                              color: acc.is_active ? 'success.dark' : 'text.secondary',
+                              bgcolor: acc.account_type === 'live' ? 'warning.light' : 'primary.light',
+                              color: acc.account_type === 'live' ? 'warning.dark' : 'primary.dark',
                               fontWeight: 700,
                               width: 44,
                               height: 44
                             }}
                           >
-                            {initials(acc.label)}
+                            {initials(acc.name)}
                           </Avatar>
                           <Box sx={{ minWidth: 0, flex: 1 }}>
                             <Typography variant="h5" noWrap>
-                              {acc.label}
+                              {acc.name}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" noWrap>
                               {acc.broker} · {acc.login}
                             </Typography>
                           </Box>
-                          <Chip label={chip.label} size="small" color={chip.color} />
+                          <Chip label={chip.label} size="small" color={chip.color} variant="outlined" sx={{ fontWeight: 600 }} />
                         </Stack>
 
                         <Divider />
@@ -475,22 +626,20 @@ export default function Mt5Accounts() {
                               {acc.broker} · {acc.server}
                             </Typography>
                           </InfoRow>
-                          <InfoRow icon={<KeyOutlinedIcon />} label="Password">
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label={acc.has_mt5_password ? 'Tersimpan' : 'Belum diisi'}
-                              color={acc.has_mt5_password ? 'success' : 'default'}
-                            />
-                          </InfoRow>
-                          <InfoRow icon={<LinkOutlinedIcon />} label="Bridge">
-                            <Typography variant="body2" color={bridgeText ? 'text.primary' : 'text.secondary'} noWrap>
-                              {bridgeText || 'Belum diatur admin'}
+                          <InfoRow icon={<KeyOutlinedIcon />} label="Login">
+                            <Typography variant="body2" noWrap>
+                              {acc.login}
                             </Typography>
                           </InfoRow>
-                          <InfoRow icon={<CalendarMonthOutlinedIcon />} label="Lisensi">
+                          <InfoRow icon={<KeyOutlinedIcon />} label="Password">
+                            <Chip size="small" variant="outlined" label="Tersimpan (terenkripsi)" color="success" />
+                          </InfoRow>
+                          <InfoRow icon={<AccountBalanceWalletOutlinedIcon />} label="Mata Uang">
+                            <Chip size="small" variant="outlined" label={acc.currency || 'USD'} color="primary" />
+                          </InfoRow>
+                          <InfoRow icon={<CalendarMonthOutlinedIcon />} label="Kadaluarsa">
                             <Typography variant="body2" color="text.secondary">
-                              {formatDate(acc.license_expires_at)}
+                              {acc.expires_at ? formatDate(acc.expires_at) : 'Tidak ada masa berlaku'}
                             </Typography>
                           </InfoRow>
                         </Stack>
@@ -517,47 +666,12 @@ export default function Mt5Accounts() {
                       <Button
                         size="small"
                         variant="outlined"
-                        startIcon={<CheckCircleOutlineIcon />}
-                        onClick={() => openCheck(acc, 'health')}
-                        disabled={checking === `${acc.id}:health`}
-                        sx={{ textTransform: 'none' }}
-                      >
-                        {checking === `${acc.id}:health` ? 'Mengecek...' : 'Check Health'}
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        startIcon={<AccountBalanceWalletOutlinedIcon />}
-                        onClick={() => openCheck(acc, 'account')}
-                        disabled={checking === `${acc.id}:account`}
-                        sx={{ textTransform: 'none' }}
-                      >
-                        {checking === `${acc.id}:account` ? 'Mengecek...' : 'Check Akun'}
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
                         startIcon={<EditOutlinedIcon />}
                         onClick={() => openEdit(acc)}
                         sx={{ textTransform: 'none' }}
                       >
                         Edit
                       </Button>
-                      <Tooltip title={acc.enabled ? 'Nonaktifkan akun' : 'Aktifkan akun'}>
-                        <span>
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            color={acc.enabled ? 'secondary' : 'success'}
-                            startIcon={<PowerSettingsNewOutlinedIcon />}
-                            onClick={() => handleToggle(acc)}
-                            disabled={busyId === acc.id}
-                            sx={{ textTransform: 'none' }}
-                          >
-                            {acc.enabled ? 'Nonaktifkan' : 'Aktifkan'}
-                          </Button>
-                        </span>
-                      </Tooltip>
                       <Button
                         size="small"
                         variant="outlined"
@@ -583,52 +697,80 @@ export default function Mt5Accounts() {
           <DialogTitle>{editing ? 'Edit Akun MT5' : 'Tambah Akun MT5'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
-              <Alert severity="info">Konfigurasi bridge (host, port, path, API key) diatur oleh admin.</Alert>
               {formError && <Alert severity="error">{formError}</Alert>}
               <TextField
-                label="Label"
-                value={form.label}
-                onChange={(e) => setField('label', e.target.value)}
+                label="Nama Akun"
+                value={form.name}
+                onChange={(e) => setField('name', e.target.value)}
                 required
-                slotProps={{ htmlInput: { name: 'label' } }}
+                slotProps={{ htmlInput: { name: 'name', maxLength: 100 } }}
               />
               <TextField
                 label="Broker"
                 value={form.broker}
                 onChange={(e) => setField('broker', e.target.value)}
                 required
-                slotProps={{ htmlInput: { name: 'broker' } }}
+                slotProps={{ htmlInput: { name: 'broker', maxLength: 100 } }}
               />
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
                 <TextField
                   label="Login MT5"
                   value={form.login}
                   onChange={(e) => setField('login', e.target.value)}
-                  required
+                  required={!editing}
+                  disabled={Boolean(editing)}
                   fullWidth
-                  slotProps={{ htmlInput: { name: 'login' } }}
+                  helperText={editing ? 'Login tidak dapat diubah setelah dibuat.' : ''}
+                  slotProps={{ htmlInput: { name: 'login', maxLength: 50 } }}
                 />
                 <TextField
                   label="Server MT5"
                   value={form.server}
                   onChange={(e) => setField('server', e.target.value)}
-                  required
+                  required={!editing}
+                  disabled={Boolean(editing)}
                   fullWidth
-                  slotProps={{ htmlInput: { name: 'server' } }}
+                  helperText={editing ? 'Server tidak dapat diubah setelah dibuat.' : ''}
+                  slotProps={{ htmlInput: { name: 'server', maxLength: 150 } }}
                 />
+              </Stack>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                <FormControl fullWidth disabled={Boolean(editing)}>
+                  <InputLabel id="account-type-label">Tipe Akun</InputLabel>
+                  <Select
+                    labelId="account-type-label"
+                    label="Tipe Akun"
+                    value={form.account_type}
+                    onChange={(e) => setField('account_type', e.target.value)}
+                  >
+                    <MenuItem value="demo">Demo</MenuItem>
+                    <MenuItem value="live">Live</MenuItem>
+                  </Select>
+                </FormControl>
+                <FormControl fullWidth>
+                  <InputLabel id="account-currency-label">Jenis Mata Uang</InputLabel>
+                  <Select
+                    labelId="account-currency-label"
+                    label="Jenis Mata Uang"
+                    value={form.currency}
+                    onChange={(e) => setField('currency', e.target.value)}
+                  >
+                    {currencyOptions.map((option) => (
+                      <MenuItem key={option.value} value={option.value}>
+                        {option.label}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
               </Stack>
               <TextField
                 label={editing ? 'Password MT5 (kosongkan untuk mempertahankan)' : 'Password MT5 Login'}
                 type="password"
-                value={form.mt5_password}
-                onChange={(e) => setField('mt5_password', e.target.value)}
+                value={form.password}
+                onChange={(e) => setField('password', e.target.value)}
                 required={!editing}
                 helperText="Terenkripsi di database; tidak akan ditampilkan kembali."
-                slotProps={{ htmlInput: { name: 'mt5_password' } }}
-              />
-              <FormControlLabel
-                control={<Switch checked={form.enabled} onChange={(e) => setField('enabled', e.target.checked)} name="enabled" />}
-                label="Akun aktif"
+                slotProps={{ htmlInput: { name: 'password' } }}
               />
             </Stack>
           </DialogContent>
@@ -641,17 +783,17 @@ export default function Mt5Accounts() {
         </form>
       </Dialog>
 
-      <Dialog open={stratOpen} onClose={() => setStratOpen(false)} maxWidth="md" fullWidth>
+      <Dialog open={stratOpen} onClose={() => setStratOpen(false)} maxWidth="lg" fullWidth>
         <DialogTitle>
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
             <Box>
-              <Typography variant="h4">Strategy — {stratAccount?.label}</Typography>
+              <Typography variant="h4">Strategy — {stratAccount?.name}</Typography>
               <Typography variant="body2" color="text.secondary">
-                Mapping symbol signal ke symbol broker beserta lot/volume.
+                Atur strategy per symbol: arah, lot, mode exit TP/SL atau Trailing, dan opposite close.
               </Typography>
             </Box>
             <Button variant="contained" size="small" startIcon={<AddIcon />} onClick={openAddStrategy}>
-              Tambah Strategy
+              Tambah Symbol Strategy
             </Button>
           </Stack>
         </DialogTitle>
@@ -663,9 +805,9 @@ export default function Mt5Accounts() {
             ) : strategies.length === 0 ? (
               <Stack spacing={1} alignItems="center" sx={{ py: 4, textAlign: 'center' }}>
                 <TuneOutlinedIcon color="disabled" sx={{ fontSize: 38 }} />
-                <Typography variant="subtitle1">Belum ada strategy</Typography>
+                <Typography variant="subtitle1">Belum ada strategy symbol</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Tambahkan mapping symbol untuk akun ini agar signal dapat dieksekusi.
+                  Tambahkan konfigurasi strategy untuk satu symbol di akun ini.
                 </Typography>
               </Stack>
             ) : (
@@ -673,54 +815,63 @@ export default function Mt5Accounts() {
                 <Table size="small">
                   <TableHead>
                     <TableRow sx={{ '& th': { bgcolor: 'action.hover', fontWeight: 600 } }}>
-                      <TableCell>Symbol Signal</TableCell>
-                      <TableCell>Broker Symbol</TableCell>
-                      <TableCell>Arah</TableCell>
-                      <TableCell align="right">Lot / Volume</TableCell>
+                      <TableCell>Symbol</TableCell>
+                      <TableCell>Parameter</TableCell>
+                      <TableCell>Exit</TableCell>
+                      <TableCell>Opposite Close</TableCell>
                       <TableCell>Status</TableCell>
                       <TableCell align="right">Aksi</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {strategies.map((st) => (
-                      <TableRow key={st.id} hover>
-                        <TableCell>
-                          <Chip label={st.symbol} size="small" variant="outlined" color="primary" />
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="body2">{st.broker_symbol}</Typography>
-                        </TableCell>
+                    {strategies.map((strategy) => (
+                      <TableRow key={strategy.id} hover>
                         <TableCell>
                           <Chip
-                            label={directionLabel(st.direction)}
                             size="small"
                             variant="outlined"
-                            color={st.direction === 'both' ? 'default' : st.direction === 'buy_only' ? 'success' : 'error'}
+                            color="primary"
+                            label={`${strategy.symbol} → ${strategy.broker_symbol}`}
                           />
                         </TableCell>
-                        <TableCell align="right">
-                          <Typography variant="body2" fontWeight={600}>
-                            {st.volume}
+                        <TableCell>
+                          <Typography variant="body2">
+                            {directionLabel(strategy.direction)} · lot {strategy.lot}
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Chip label={st.enabled ? 'Aktif' : 'Nonaktif'} size="small" color={st.enabled ? 'success' : 'default'} />
+                          <Typography variant="caption" color="text.secondary">
+                            {symbolExitLabel(strategy) || '-'}
+                          </Typography>
                         </TableCell>
-                        <TableCell align="right">
-                          <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                            <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => openEditStrategy(st)}>
-                              Edit
-                            </Button>
-                            <Button
-                              size="small"
-                              color="error"
-                              startIcon={<DeleteOutlineIcon />}
-                              onClick={() => handleDeleteStrategy(st)}
-                              disabled={stratBusyId === st.id}
-                            >
-                              Hapus
-                            </Button>
-                          </Stack>
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            color={strategy.opposite_close ? 'warning' : 'default'}
+                            label={strategy.opposite_close ? 'ON' : 'OFF'}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={strategy.enabled ? 'Aktif' : 'Nonaktif'}
+                            size="small"
+                            color={strategy.enabled ? 'success' : 'default'}
+                          />
+                        </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                          <Button size="small" startIcon={<EditOutlinedIcon />} onClick={() => openEditStrategy(strategy)}>
+                            Edit
+                          </Button>
+                          <Button
+                            size="small"
+                            color="error"
+                            startIcon={<DeleteOutlineIcon />}
+                            onClick={() => handleDeleteStrategy(strategy)}
+                            disabled={stratBusyId === strategy.id}
+                          >
+                            Hapus
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -735,54 +886,262 @@ export default function Mt5Accounts() {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={stratFormOpen} onClose={() => setStratFormOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={stratFormOpen} onClose={() => setStratFormOpen(false)} maxWidth="md" fullWidth>
         <form onSubmit={handleSubmitStrategy}>
-          <DialogTitle>{stratEditing ? 'Edit Strategy' : 'Tambah Strategy'}</DialogTitle>
+          <DialogTitle>{stratEditing ? 'Edit Strategy Symbol' : 'Tambah Strategy Symbol'}</DialogTitle>
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               {stratFormError && <Alert severity="error">{stratFormError}</Alert>}
-              <TextField
-                label="Symbol Signal (mis. XAUUSD)"
-                value={stratForm.symbol}
-                onChange={(e) => setStratField('symbol', e.target.value)}
-                required
-                slotProps={{ htmlInput: { name: 'symbol' } }}
-              />
-              <TextField
-                label="Broker Symbol (mis. XAUUSDm)"
-                value={stratForm.broker_symbol}
-                onChange={(e) => setStratField('broker_symbol', e.target.value)}
-                required
-                slotProps={{ htmlInput: { name: 'broker_symbol' } }}
-              />
-              <FormControl fullWidth>
-                <InputLabel id="strategy-direction-label">Arah (Direction)</InputLabel>
-                <Select
-                  labelId="strategy-direction-label"
-                  label="Arah (Direction)"
-                  value={stratForm.direction}
-                  onChange={(e) => setStratField('direction', e.target.value)}
-                  name="direction"
-                  inputProps={{ name: 'direction' }}
-                >
-                  <MenuItem value="buy_only">Buy Only</MenuItem>
-                  <MenuItem value="sell_only">Sell Only</MenuItem>
-                  <MenuItem value="both">Both</MenuItem>
-                </Select>
-              </FormControl>
-              <TextField
-                label="Lot / Volume"
-                type="number"
-                value={stratForm.volume}
-                onChange={(e) => setStratField('volume', e.target.value)}
-                required
-                slotProps={{ htmlInput: { name: 'volume', min: '0', step: '0.01' } }}
-              />
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="Symbol Signal (mis. XAUUSD)"
+                    value={stratForm.symbol}
+                    onChange={(e) => setStratField('symbol', e.target.value)}
+                    required
+                    slotProps={{ htmlInput: { maxLength: 20 } }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    fullWidth
+                    label="Broker Symbol (mis. XAUUSDm)"
+                    value={stratForm.broker_symbol}
+                    onChange={(e) => setStratField('broker_symbol', e.target.value)}
+                    required
+                    slotProps={{ htmlInput: { maxLength: 50 } }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <FormControl fullWidth>
+                    <InputLabel id="strategy-direction-label">Arah</InputLabel>
+                    <Select
+                      labelId="strategy-direction-label"
+                      label="Arah"
+                      value={stratForm.direction}
+                      onChange={(e) => setStratField('direction', e.target.value)}
+                    >
+                      <MenuItem value="long">Long / Buy</MenuItem>
+                      <MenuItem value="short">Short / Sell</MenuItem>
+                      <MenuItem value="both">Both</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid size={{ xs: 6, sm: 4 }}>
+                  <TextField
+                    fullWidth
+                    label="Lot"
+                    type="number"
+                    value={stratForm.lot}
+                    onChange={(e) => setStratField('lot', e.target.value)}
+                    required
+                    slotProps={{ htmlInput: { min: '0.01', step: '0.01' } }}
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 4 }} sx={{ display: 'flex', alignItems: 'center' }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={stratForm.enabled}
+                        onChange={(e) => setStratField('enabled', e.target.checked)}
+                        name="strategy_enabled"
+                      />
+                    }
+                    label="Strategy aktif"
+                  />
+                </Grid>
+                <Grid size={{ xs: 12, sm: 4 }}>
+                  <FormControl fullWidth>
+                    <InputLabel id="strategy-exit-mode-label">Mode Exit</InputLabel>
+                    <Select
+                      labelId="strategy-exit-mode-label"
+                      label="Mode Exit"
+                      value={stratForm.exit_mode}
+                      onChange={(e) => setStratField('exit_mode', e.target.value)}
+                    >
+                      <MenuItem value="tp_sl">TP / SL</MenuItem>
+                      <MenuItem value="trailing">Trailing</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                {stratForm.exit_mode === 'trailing' ? (
+                  <>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <FormControl fullWidth>
+                        <InputLabel id="strategy-trail-mode-label">Jenis Trailing</InputLabel>
+                        <Select
+                          labelId="strategy-trail-mode-label"
+                          label="Jenis Trailing"
+                          value={stratForm.trail_mode}
+                          onChange={(e) => setStratField('trail_mode', e.target.value)}
+                        >
+                          <MenuItem value="distance">Distance</MenuItem>
+                          <MenuItem value="step">Step</MenuItem>
+                          <MenuItem value="bep">BEP (Break-Even)</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <FormControl fullWidth>
+                        <InputLabel id="strategy-trail-unit-label">Satuan</InputLabel>
+                        <Select
+                          labelId="strategy-trail-unit-label"
+                          label="Satuan"
+                          value={stratForm.trail_unit}
+                          onChange={(e) => setStratField('trail_unit', e.target.value)}
+                        >
+                          <MenuItem value="points">Points</MenuItem>
+                          <MenuItem value="pips">Pips</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+
+                    {(stratForm.trail_mode === 'distance' || stratForm.trail_mode === 'step') && (
+                      <>
+                        {stratForm.trail_mode === 'distance' && (
+                          <Grid size={{ xs: 6, sm: 4 }}>
+                            <TextField
+                              fullWidth
+                              label="Trail Distance"
+                              type="number"
+                              value={stratForm.trail_distance}
+                              onChange={(e) => setStratField('trail_distance', e.target.value)}
+                              required
+                              slotProps={{ htmlInput: { min: '0.01', step: '0.01' } }}
+                            />
+                          </Grid>
+                        )}
+                        <Grid size={{ xs: 6, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            label="Trail Step"
+                            type="number"
+                            value={stratForm.trail_step}
+                            onChange={(e) => setStratField('trail_step', e.target.value)}
+                            required={stratForm.trail_mode === 'step'}
+                            slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 6, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            label="Trail Activation"
+                            type="number"
+                            value={stratForm.trail_activation}
+                            onChange={(e) => setStratField('trail_activation', e.target.value)}
+                            slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 6, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            label="Trail Floor"
+                            type="number"
+                            value={stratForm.trail_floor}
+                            onChange={(e) => setStratField('trail_floor', e.target.value)}
+                            slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                          />
+                        </Grid>
+                      </>
+                    )}
+
+                    {stratForm.trail_mode === 'bep' && (
+                      <>
+                        <Grid size={{ xs: 6, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            label="BE Target"
+                            type="number"
+                            value={stratForm.trail_be_target}
+                            onChange={(e) => setStratField('trail_be_target', e.target.value)}
+                            required
+                            slotProps={{ htmlInput: { min: '0.01', step: '0.01' } }}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 6, sm: 4 }}>
+                          <TextField
+                            fullWidth
+                            label="BE Offset"
+                            type="number"
+                            value={stratForm.trail_be_offset}
+                            onChange={(e) => setStratField('trail_be_offset', e.target.value)}
+                            slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                          />
+                        </Grid>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <FormControl fullWidth>
+                        <InputLabel id="strategy-tp-mode-label">TP Mode</InputLabel>
+                        <Select
+                          labelId="strategy-tp-mode-label"
+                          label="TP Mode"
+                          value={stratForm.tp_mode}
+                          onChange={(e) => setStratField('tp_mode', e.target.value)}
+                        >
+                          <MenuItem value="">Tanpa TP</MenuItem>
+                          <MenuItem value="pips">Pips</MenuItem>
+                          <MenuItem value="percentage">Percentage</MenuItem>
+                          <MenuItem value="index_tp">Index TP</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <TextField
+                        fullWidth
+                        label="TP Value"
+                        type="number"
+                        value={stratForm.tp_value}
+                        onChange={(e) => setStratField('tp_value', e.target.value)}
+                        disabled={!stratForm.tp_mode}
+                        required={Boolean(stratForm.tp_mode)}
+                        slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                      />
+                    </Grid>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <FormControl fullWidth>
+                        <InputLabel id="strategy-sl-mode-label">SL Mode</InputLabel>
+                        <Select
+                          labelId="strategy-sl-mode-label"
+                          label="SL Mode"
+                          value={stratForm.sl_mode}
+                          onChange={(e) => setStratField('sl_mode', e.target.value)}
+                        >
+                          <MenuItem value="">Tanpa SL</MenuItem>
+                          <MenuItem value="pips">Pips</MenuItem>
+                          <MenuItem value="percentage">Percentage</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid size={{ xs: 6, sm: 4 }}>
+                      <TextField
+                        fullWidth
+                        label="SL Value"
+                        type="number"
+                        value={stratForm.sl_value}
+                        onChange={(e) => setStratField('sl_value', e.target.value)}
+                        disabled={!stratForm.sl_mode}
+                        required={Boolean(stratForm.sl_mode)}
+                        slotProps={{ htmlInput: { min: '0', step: '0.01' } }}
+                      />
+                    </Grid>
+                  </>
+                )}
+              </Grid>
               <FormControlLabel
                 control={
-                  <Switch checked={stratForm.enabled} onChange={(e) => setStratField('enabled', e.target.checked)} name="strategy_enabled" />
+                  <Switch
+                    checked={Boolean(stratForm.opposite_close)}
+                    onChange={(e) => setStratField('opposite_close', e.target.checked)}
+                    name="opposite_close"
+                  />
                 }
-                label="Strategy aktif"
+                label="Opposite Close — tutup paksa posisi sebelumnya saat muncul signal berlawanan"
               />
             </Stack>
           </DialogContent>
@@ -793,98 +1152,6 @@ export default function Mt5Accounts() {
             </Button>
           </DialogActions>
         </form>
-      </Dialog>
-
-      <Dialog open={checkOpen} onClose={() => setCheckOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          {checkType === 'health' ? 'Check Health Bridge' : 'Check Akun MT5'} — {checkAccount?.label}
-        </DialogTitle>
-        <DialogContent dividers>
-          <Stack spacing={2}>
-            {checkAccount && (
-              <Typography variant="caption" color="text.secondary">
-                {checkAccount.bridge_host ? `${checkAccount.bridge_host}:${checkAccount.bridge_port}` : 'Bridge belum diatur'}
-                {checkData?.checked_at ? ` · dicek ${formatDate(checkData.checked_at)}` : ''}
-              </Typography>
-            )}
-            {checking && (
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Typography variant="body2" color="text.secondary">
-                  Menghubungi bridge...
-                </Typography>
-              </Stack>
-            )}
-            {checkError && <Alert severity="error">{checkError}</Alert>}
-            {checkData && checkType === 'health' && (
-              <>
-                {checkData.healthy ? (
-                  <Alert severity="success">
-                    Bridge healthy di {checkData.host}:{checkData.port} · latency {checkData.latency_ms} ms
-                  </Alert>
-                ) : (
-                  <Alert severity="error">
-                    Bridge tidak sehat: {checkData.message || 'tidak ada respon'}
-                    {checkData.latency_ms !== undefined ? ` (${checkData.latency_ms} ms)` : ''}
-                  </Alert>
-                )}
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  <Chip size="small" label={`Host ${checkData.host || '-'}`} variant="outlined" />
-                  <Chip size="small" label={`Port ${checkData.port || '-'}`} variant="outlined" />
-                  <Chip size="small" label={`Latency ${checkData.latency_ms ?? 0} ms`} variant="outlined" />
-                </Stack>
-              </>
-            )}
-            {checkData && checkType === 'account' && (
-              <>
-                <Alert severity="success">Akun MT5 berhasil dibaca dari bridge.</Alert>
-                {checkData.account && Object.keys(checkData.account).length > 0 ? (
-                  <TableContainer component={Card} variant="outlined">
-                    <Table size="small">
-                      <TableBody>
-                        {Object.entries(checkData.account).map(([key, value]) => (
-                          <TableRow key={key}>
-                            <TableCell sx={{ width: '45%', color: 'text.secondary', textTransform: 'capitalize' }}>
-                              {key.replace(/_/g, ' ')}
-                            </TableCell>
-                            <TableCell sx={{ fontWeight: 600, wordBreak: 'break-word' }}>
-                              {value === null || value === undefined
-                                ? '-'
-                                : typeof value === 'object'
-                                  ? JSON.stringify(value)
-                                  : typeof value === 'boolean'
-                                    ? value
-                                      ? 'Ya'
-                                      : 'Tidak'
-                                    : typeof value === 'number'
-                                      ? value.toLocaleString('id-ID', { maximumFractionDigits: 6 })
-                                      : String(value)}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                ) : (
-                  <Typography variant="body2" color="text.secondary">
-                    Bridge tidak mengembalikan data akun.
-                  </Typography>
-                )}
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setCheckOpen(false)}>Tutup</Button>
-          {checkAccount && (
-            <Button
-              variant="contained"
-              disabled={Boolean(checking)}
-              onClick={() => openCheck(checkAccount, checkType)}
-            >
-              {checking ? 'Mengecek...' : 'Cek Ulang'}
-            </Button>
-          )}
-        </DialogActions>
       </Dialog>
     </MainCard>
   );

@@ -149,6 +149,7 @@ func validPayload() map[string]any {
 		"server":       "MetaQuotes-Demo",
 		"broker":       "MetaQuotes",
 		"account_type": "demo",
+		"currency":     "IDR",
 		"expires_at":   time.Now().Add(24 * time.Hour).Format(time.RFC3339),
 	}
 }
@@ -185,6 +186,10 @@ func TestCreateAccountSuccess(t *testing.T) {
 
 	if useCase.lastInput.Password != "SuperSecretPassword!" {
 		t.Fatalf("expected password to be forwarded, got %q", useCase.lastInput.Password)
+	}
+
+	if useCase.lastInput.Currency != mt5Model.CurrencyIDR {
+		t.Fatalf("expected currency IDR to be forwarded, got %q", useCase.lastInput.Currency)
 	}
 
 	var envelope response.Envelope
@@ -276,6 +281,27 @@ func TestCreateAccountDuplicate(t *testing.T) {
 
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("expected 409, got %d", recorder.Code)
+	}
+}
+
+func TestCreateAccountInvalidCurrency(t *testing.T) {
+	router := setupAccountRouter(t, &fakeAccountUseCase{
+		err: service.ErrCurrencyInvalid,
+	})
+
+	payload := validPayload()
+	payload["currency"] = "EUR"
+
+	recorder := performRequest(
+		router,
+		http.MethodPost,
+		"/api/v1/metatrader/accounts",
+		"valid-token",
+		payload,
+	)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", recorder.Code, recorder.Body)
 	}
 }
 
