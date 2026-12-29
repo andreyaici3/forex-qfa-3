@@ -257,6 +257,7 @@ type TradePositionStatus struct {
 	Fee           float64 `json:"fee,omitempty"`
 	RunningProfit float64 `json:"running_profit,omitempty"`
 	NetProfit     float64 `json:"net_profit,omitempty"`
+	Magic         int64   `json:"magic,omitempty"`
 	Comment       string  `json:"comment,omitempty"`
 	DealCount     int     `json:"deal_count,omitempty"`
 }
@@ -317,33 +318,62 @@ func (s *BridgeService) TradePositionStatuses(ctx context.Context, accountID uui
 		if !ok {
 			continue
 		}
-		st := TradePositionStatus{
-			Ticket:        findInt64(m, "ticket", "position", "position_id"),
-			Status:        strings.ToLower(findString(m, "status", "state")),
-			Symbol:        findString(m, "symbol"),
-			Type:          strings.ToUpper(findString(m, "type", "side")),
-			Volume:        findFloat(m, "volume"),
-			PriceOpen:     findFloat(m, "price_open", "open_price"),
-			PriceCurrent:  findFloat(m, "price_current", "current_price"),
-			PriceClose:    findFloat(m, "price_close", "close_price"),
-			SL:            findFloat(m, "sl"),
-			TP:            findFloat(m, "tp"),
-			Profit:        findFloat(m, "profit"),
-			Swap:          findFloat(m, "swap"),
-			Commission:    findFloat(m, "commission"),
-			Fee:           findFloat(m, "fee"),
-			RunningProfit: findFloat(m, "running_profit"),
-			Comment:       findString(m, "comment"),
-			DealCount:     int(findInt64(m, "deal_count")),
+		out = append(out, parsePositionStatus(m))
+	}
+	return out, nil
+}
+
+// TradeAccountPositions returns all currently open positions for the account.
+// It is used as a fallback for matching pending executions whose position
+// ticket differs from the original order ticket.
+func (s *BridgeService) TradeAccountPositions(ctx context.Context, accountID uuid.UUID) ([]TradePositionStatus, error) {
+	var raw any
+	if err := s.bridgeTradeCall(ctx, accountID, http.MethodGet, "/account/positions", nil, &raw); err != nil {
+		return nil, err
+	}
+	items := resultItems(raw)
+	out := make([]TradePositionStatus, 0, len(items))
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
 		}
-		if net, ok := findFloatOK(m, "net_profit"); ok {
-			st.NetProfit = net
-		} else {
-			st.NetProfit = st.Profit
+		st := parsePositionStatus(m)
+		if st.Status == "" {
+			st.Status = "open"
 		}
 		out = append(out, st)
 	}
 	return out, nil
+}
+
+func parsePositionStatus(m map[string]any) TradePositionStatus {
+	st := TradePositionStatus{
+		Ticket:        findInt64(m, "ticket", "position", "position_id"),
+		Status:        strings.ToLower(findString(m, "status", "state")),
+		Symbol:        findString(m, "symbol"),
+		Type:          strings.ToUpper(findString(m, "type", "side")),
+		Volume:        findFloat(m, "volume"),
+		PriceOpen:     findFloat(m, "price_open", "open_price"),
+		PriceCurrent:  findFloat(m, "price_current", "current_price"),
+		PriceClose:    findFloat(m, "price_close", "close_price"),
+		SL:            findFloat(m, "sl"),
+		TP:            findFloat(m, "tp"),
+		Profit:        findFloat(m, "profit"),
+		Swap:          findFloat(m, "swap"),
+		Commission:    findFloat(m, "commission"),
+		Fee:           findFloat(m, "fee"),
+		RunningProfit: findFloat(m, "running_profit"),
+		Magic:         findInt64(m, "magic"),
+		Comment:       findString(m, "comment"),
+		DealCount:     int(findInt64(m, "deal_count")),
+	}
+	if net, ok := findFloatOK(m, "net_profit"); ok {
+		st.NetProfit = net
+	} else {
+		st.NetProfit = st.Profit
+	}
+	return st
 }
 
 func (s *BridgeService) TradeHistoryDeals(ctx context.Context, accountID uuid.UUID) ([]TradeDeal, error) {

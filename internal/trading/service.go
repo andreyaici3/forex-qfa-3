@@ -725,6 +725,35 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 			}
 		}
 
+		claimedTickets := make(map[int64]bool)
+		for _, oe := range execs {
+			if oe != nil && oe.AccountID == accountID && oe.Status == "open" {
+				if t := executionPositionTicket(oe); t > 0 {
+					claimedTickets[t] = true
+				}
+			}
+		}
+		var openPositions []mt5Service.TradePositionStatus
+		openPositionsLoaded := false
+		loadOpenPositions := func() []mt5Service.TradePositionStatus {
+			if !openPositionsLoaded {
+				openPositionsLoaded = true
+				if all, err := s.repo.ListActiveByAccount(ctx, accountID); err == nil {
+					for _, oe := range all {
+						if oe != nil && oe.Status == "open" {
+							if t := executionPositionTicket(oe); t > 0 {
+								claimedTickets[t] = true
+							}
+						}
+					}
+				}
+				if list, err := s.bridges.TradeAccountPositions(ctx, accountID); err == nil {
+					openPositions = list
+				}
+			}
+			return openPositions
+		}
+
 		for _, e := range list {
 			if e.Ticket == nil || *e.Ticket <= 0 {
 				continue
@@ -741,7 +770,15 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 			if ps == nil && st.PositionID > 0 {
 				ps = posStatus[st.PositionID]
 			}
+			if ps == nil || strings.EqualFold(ps.Status, "not_found") || ps.Status == "" {
+				if match := matchOpenPositionForExecution(e, st, loadOpenPositions(), claimedTickets); match != nil {
+					ps = match
+				}
+			}
 			if ps != nil {
+				if ps.Ticket > 0 {
+					claimedTickets[ps.Ticket] = true
+				}
 				switch strings.ToLower(ps.Status) {
 				case "open":
 					posID := ticket
@@ -799,6 +836,76 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 			}
 		}
 	}
+}
+
+func matchOpenPositionForExecution(
+	e *Execution,
+	st mt5Service.TradeOrderStatus,
+	positions []mt5Service.TradePositionStatus,
+	claimed map[int64]bool,
+) *mt5Service.TradePositionStatus {
+	if e == nil || len(positions) == 0 {
+		return nil
+	}
+	for i := range positions {
+		p := &positions[i]
+		if !strings.EqualFold(p.Status, "open") {
+			continue
+		}
+		if claimed[p.Ticket] {
+			continue
+		}
+		if e.Ticket != nil && p.Ticket == *e.Ticket {
+			return p
+		}
+		if st.PositionID > 0 && p.Ticket == st.PositionID {
+			return p
+		}
+	}
+	magic := int64(0)
+	if len(e.RequestPayload) > 0 {
+		var req struct {
+			Magic int64 `json:"magic"`
+		}
+		if err := json.Unmarshal(e.RequestPayload, &req); err == nil {
+			magic = req.Magic
+		}
+	}
+	side := "BUY"
+	if strings.EqualFold(e.Direction, "sell") {
+		side = "SELL"
+	}
+	var candidates []*mt5Service.TradePositionStatus
+	for i := range positions {
+		p := &positions[i]
+		if !strings.EqualFold(p.Status, "open") || claimed[p.Ticket] {
+			continue
+		}
+		if p.Symbol != "" && !strings.EqualFold(p.Symbol, e.BrokerSymbol) {
+			continue
+		}
+		if p.Type != "" && !strings.EqualFold(p.Type, side) {
+			continue
+		}
+		if p.Volume > 0 && e.Volume > 0 && absFloat(p.Volume-e.Volume) > 0.0001 {
+			continue
+		}
+		if magic > 0 && p.Magic > 0 && p.Magic != magic {
+			continue
+		}
+		candidates = append(candidates, p)
+	}
+	if len(candidates) == 1 {
+		return candidates[0]
+	}
+	return nil
+}
+
+func absFloat(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func (s *Service) ensureTrailing(ctx context.Context, e *Execution, positionTicket int64) {
