@@ -331,19 +331,22 @@ func (r *Repository) UpdateOrderSpec(ctx context.Context, id uuid.UUID, price, s
 	return err
 }
 
-// UpdateOpenSnapshot records live open-position details without marking the
-// execution closed.
-func (r *Repository) UpdateOpenSnapshot(ctx context.Context, id uuid.UUID, openPrice, runningProfit *float64) error {
+// EnsureOpenInfo persists only the one-time transition to open and fills a
+// missing entry price. Running profit is intentionally not stored here; it is
+// read live from the bridge for display. The WHERE clause makes repeated sync
+// ticks no-op once status=open and open_price is present.
+func (r *Repository) EnsureOpenInfo(ctx context.Context, id uuid.UUID, openPrice *float64) error {
 	_, err := r.db.Exec(ctx, `
 		UPDATE signal_executions SET
 			status = 'open',
-			open_price = COALESCE($2, open_price),
-			running_profit = $3,
+			open_price = COALESCE(open_price, $2),
 			opened_at = COALESCE(opened_at, NOW()),
+			running_profit = NULL,
 			last_error = NULL,
 			updated_at = NOW()
 		WHERE id = $1
-	`, id, openPrice, runningProfit)
+		  AND (status <> 'open' OR ($2 IS NOT NULL AND open_price IS NULL))
+	`, id, openPrice)
 	return err
 }
 

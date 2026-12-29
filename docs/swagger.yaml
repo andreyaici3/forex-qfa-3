@@ -3306,6 +3306,51 @@ paths:
       summary: Reconcile member account positions with bridge
       tags:
       - Trading History
+  /api/v1/me/mt5-accounts/{id}/positions/stream:
+    get:
+      description: Keeps an SSE connection open and pushes fresh execution history,
+        open positions, pending limit orders, and account equity roughly every second
+        while the page is open.
+      parameters:
+      - description: Account ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: 200
+        description: Limit
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: 'SSE stream (event: history, data: HistoryResponse)'
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Envelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Envelope'
+      security:
+      - BearerAuth: []
+      summary: Stream realtime position history via SSE
+      tags:
+      - Trading History
   /api/v1/me/payments:
     get:
       produces:

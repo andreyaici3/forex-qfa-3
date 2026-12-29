@@ -3,6 +3,7 @@ package trading
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -98,7 +99,7 @@ func (s *Service) MemberHistory(ctx context.Context, userID, accountID uuid.UUID
 			return nil, mt5Service.ErrAccountNotFound
 		}
 	}
-	return s.buildHistory(ctx, accountID, limit, offset)
+	return s.buildHistory(ctx, accountID, limit, offset, false)
 }
 
 func (s *Service) AdminHistory(ctx context.Context, accountID uuid.UUID, limit, offset int) (*HistoryResponse, error) {
@@ -111,10 +112,10 @@ func (s *Service) AdminHistory(ctx context.Context, accountID uuid.UUID, limit, 
 			return nil, mt5Service.ErrAccountNotFound
 		}
 	}
-	return s.buildHistory(ctx, accountID, limit, offset)
+	return s.buildHistory(ctx, accountID, limit, offset, false)
 }
 
-func (s *Service) buildHistory(ctx context.Context, accountID uuid.UUID, limit, offset int) (*HistoryResponse, error) {
+func (s *Service) buildHistory(ctx context.Context, accountID uuid.UUID, limit, offset int, freshBalance bool) (*HistoryResponse, error) {
 	items, err := s.repo.ListHistoryByAccount(ctx, accountID, limit, offset)
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func (s *Service) buildHistory(ctx context.Context, accountID uuid.UUID, limit, 
 		},
 	}
 
-	info, accountErr := s.cachedAccountInfo(ctx, accountID)
+	info, accountErr := s.cachedAccountInfo(ctx, accountID, freshBalance)
 	if accountErr != nil {
 		resp.AccountError = accountErr.Error()
 		return resp, nil
@@ -185,12 +186,12 @@ func applyGrowth(g *GrowthSummary, info *mt5Model.BridgeAccountInfo, realized fl
 
 // ReconcileAccount syncs active executions and fills realized P&L for closed
 // executions that do not have profit data yet.
-func (s *Service) cachedAccountInfo(ctx context.Context, accountID uuid.UUID) (*mt5Model.BridgeAccountInfo, error) {
+func (s *Service) cachedAccountInfo(ctx context.Context, accountID uuid.UUID, fresh bool) (*mt5Model.BridgeAccountInfo, error) {
 	now := time.Now()
 	s.balanceMu.Lock()
 	cached, ok := s.balanceCache[accountID]
 	s.balanceMu.Unlock()
-	if ok && now.Before(cached.expires) && cached.info != nil {
+	if !fresh && ok && now.Before(cached.expires) && cached.info != nil {
 		return cached.info, nil
 	}
 	info, err := s.bridges.CheckBalance(ctx, accountID)
@@ -201,6 +202,135 @@ func (s *Service) cachedAccountInfo(ctx context.Context, accountID uuid.UUID) (*
 	s.balanceCache[accountID] = cachedBalance{info: info, expires: time.Now().Add(30 * time.Second)}
 	s.balanceMu.Unlock()
 	return info, nil
+}
+
+// StreamMemberHistory refreshes active executions from the bridge and builds
+// a fresh account snapshot for the realtime positions stream.
+func (s *Service) StreamMemberHistory(ctx context.Context, accountID uuid.UUID, limit, offset int) (*HistoryResponse, error) {
+	active, err := s.repo.ListActiveByAccount(ctx, accountID)
+	if err == nil && len(active) > 0 {
+		// Only state transitions (pending -> open / closed) are persisted.
+		res := &SyncResult{}
+		s.processPending(ctx, active, res)
+	}
+	resp, err := s.buildHistory(ctx, accountID, limit, offset, true)
+	if err != nil {
+		return nil, err
+	}
+	s.overlayLivePositions(ctx, accountID, resp)
+	return resp, nil
+}
+
+// overlayLivePositions reads open positions from the bridge and injects live
+// running profit into the response without writing it to the database.
+func (s *Service) overlayLivePositions(ctx context.Context, accountID uuid.UUID, resp *HistoryResponse) {
+	if resp == nil || len(resp.Positions) == 0 {
+		return
+	}
+	ticketSet := make(map[int64]struct{})
+	tickets := make([]int64, 0)
+	for _, p := range resp.Positions {
+		if p == nil || p.Status != "open" {
+			continue
+		}
+		t := int64(0)
+		if p.PositionTicket != nil && *p.PositionTicket > 0 {
+			t = *p.PositionTicket
+		} else if p.Ticket != nil {
+			t = *p.Ticket
+		}
+		if t <= 0 {
+			continue
+		}
+		if _, seen := ticketSet[t]; !seen {
+			ticketSet[t] = struct{}{}
+			tickets = append(tickets, t)
+		}
+	}
+	if len(tickets) == 0 {
+		return
+	}
+	byTicket := make(map[int64]*mt5Service.TradePositionStatus, len(tickets))
+	for i := 0; i < len(tickets); i += 100 {
+		end := i + 100
+		if end > len(tickets) {
+			end = len(tickets)
+		}
+		statuses, err := s.bridges.TradePositionStatuses(ctx, accountID, tickets[i:end])
+		if err != nil {
+			continue
+		}
+		for j := range statuses {
+			st := statuses[j]
+			if st.Ticket > 0 {
+				byTicket[st.Ticket] = &st
+			}
+		}
+	}
+
+	totalRunning := 0.0
+	for _, p := range resp.Positions {
+		if p == nil || p.Status != "open" {
+			continue
+		}
+		t := int64(0)
+		if p.PositionTicket != nil && *p.PositionTicket > 0 {
+			t = *p.PositionTicket
+		} else if p.Ticket != nil {
+			t = *p.Ticket
+		}
+		ps := byTicket[t]
+		if ps == nil {
+			p.RunningProfit = nil
+			continue
+		}
+		switch strings.ToLower(ps.Status) {
+		case "open":
+			running := ps.RunningProfit
+			if running == 0 && ps.Profit != 0 {
+				running = ps.Profit
+			}
+			val := running
+			p.RunningProfit = &val
+			totalRunning += running
+			if p.OpenPrice == nil {
+				if openPrice := optionalFloat(ps.PriceOpen); openPrice != nil {
+					p.OpenPrice = openPrice
+					_ = s.repo.EnsureOpenInfo(ctx, p.ID, openPrice)
+				}
+			}
+		case "closed":
+			openPrice := optionalFloat(ps.PriceOpen)
+			closePrice := optionalFloat(ps.PriceClose)
+			profit := ps.Profit
+			net := ps.NetProfit
+			reason := reasonFromProfit(net, ps.Comment)
+			if err := s.repo.UpdateClosedSnapshot(ctx, p.ID, reason, openPrice, closePrice, &profit, &net, time.Now()); err == nil {
+				p.Status = "closed"
+				p.RunningProfit = nil
+				p.OpenPrice = firstNonNil(openPrice, p.OpenPrice)
+				p.ClosePrice = closePrice
+				p.Profit = &profit
+				p.NetProfit = &net
+				now := time.Now().UTC()
+				p.ClosedAt = &now
+				p.CloseReason = &reason
+			}
+		default:
+			p.RunningProfit = nil
+		}
+	}
+	if resp.Summary != nil {
+		resp.Summary.OpenRunningProfit = totalRunning
+	}
+	resp.Growth.OpenRunningProfit = totalRunning
+}
+
+func firstNonNil(a, b *float64) *float64 {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 func (s *Service) ReconcileAccount(ctx context.Context, accountID uuid.UUID) (*SyncResult, error) {

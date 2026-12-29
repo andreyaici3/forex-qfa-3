@@ -1,10 +1,13 @@
 package trading
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	authMiddleware "github.com/andreyaici3/forex-qfa-3/internal/auth/middleware"
 	"github.com/andreyaici3/forex-qfa-3/internal/http/response"
@@ -73,6 +76,91 @@ func (h *Handler) MemberListPositions(c *gin.Context) {
 		return
 	}
 	response.Success(c, http.StatusOK, "Position history retrieved successfully", data)
+}
+
+// MemberStreamPositions godoc
+// @Summary Stream realtime position history via SSE
+// @Description Keeps an SSE connection open and pushes fresh execution history, open positions, pending limit orders, and account equity roughly every second while the page is open.
+// @Tags Trading History
+// @Produce text/event-stream
+// @Security BearerAuth
+// @Param id path string true "Account ID"
+// @Param limit query int false "Limit" default(200)
+// @Param offset query int false "Offset" default(0)
+// @Success 200 {string} string "SSE stream (event: history, data: HistoryResponse)"
+// @Failure 400 {object} response.Envelope
+// @Failure 401 {object} response.Envelope
+// @Failure 404 {object} response.Envelope
+// @Router /api/v1/me/mt5-accounts/{id}/positions/stream [get]
+func (h *Handler) MemberStreamPositions(c *gin.Context) {
+	identity, exists := authMiddleware.GetUserIdentity(c)
+	if !exists {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	accountID, ok := parseAccountID(c)
+	if !ok {
+		return
+	}
+	if h.service.accounts != nil {
+		account, err := h.service.accounts.FindByID(c.Request.Context(), identity.UserID, accountID)
+		if err != nil || account == nil {
+			if err != nil {
+				h.handleError(c, err)
+				return
+			}
+			response.NotFound(c, "akun MT5 tidak ditemukan")
+			return
+		}
+	}
+	limit, offset := parseHistoryPaging(c)
+	if limit > 200 {
+		limit = 200
+	}
+
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	c.Writer.Flush()
+
+	ctx := c.Request.Context()
+	send := func(evt string, payload any) bool {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(c.Writer, "event: %s\ndata: %s\n\n", evt, raw); err != nil {
+			return false
+		}
+		c.Writer.Flush()
+		return true
+	}
+
+	emit := func() bool {
+		data, err := h.service.StreamMemberHistory(ctx, accountID, limit, offset)
+		if err != nil {
+			return send("stream_error", gin.H{"message": "gagal memproses riwayat posisi"})
+		}
+		return send("history", data)
+	}
+
+	if !emit() {
+		return
+	}
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !emit() {
+				return
+			}
+		}
+	}
 }
 
 // MemberReconcilePositions godoc

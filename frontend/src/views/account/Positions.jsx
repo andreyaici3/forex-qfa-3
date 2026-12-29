@@ -24,7 +24,7 @@ import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
-import { mt5Api, positionsApi } from 'api/client';
+import { mt5Api, positionsApi, subscribeSignalStream } from 'api/client';
 
 const statusColors = {
   pending: 'default',
@@ -106,6 +106,7 @@ export default function Positions() {
   const [loading, setLoading] = useState(true);
   const [loadingPos, setLoadingPos] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [streamStatus, setStreamStatus] = useState('connecting');
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -153,13 +154,28 @@ export default function Positions() {
 
   useEffect(() => {
     setSuccess('');
-    loadHistory(accountId);
-    if (!accountId) return undefined;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) loadHistory(accountId, true);
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [accountId, loadHistory]);
+    if (!accountId) {
+      setHistory(null);
+      return undefined;
+    }
+    setLoadingPos(true);
+    setStreamStatus('connecting');
+    const stop = subscribeSignalStream(
+      `/api/v1/me/mt5-accounts/${accountId}/positions/stream?limit=200`,
+      (evt) => {
+        if (evt.event === 'history') {
+          setHistory(evt.data);
+          setError('');
+          setLoadingPos(false);
+          setRefreshing(false);
+        } else if (evt.event === 'stream_error') {
+          setError(evt.data?.message || 'Gagal memproses riwayat posisi');
+        }
+      },
+      setStreamStatus
+    );
+    return () => stop();
+  }, [accountId]);
 
   const handleReconcile = async () => {
     if (!accountId) return;
@@ -207,7 +223,13 @@ export default function Positions() {
       <MainCard
         title="Riwayat Posisi & Pertumbuhan Akun"
         secondary={
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Chip
+              size="small"
+              label={streamStatus === 'connected' ? 'Realtime aktif' : streamStatus === 'reconnecting' ? 'Menyambung ulang...' : 'Menyambung...'}
+              color={streamStatus === 'connected' ? 'success' : 'default'}
+              variant="outlined"
+            />
             <Button
               size="small"
               variant="outlined"
@@ -249,7 +271,7 @@ export default function Positions() {
           <Alert severity="info">
             Riwayat ini membandingkan <strong>progres TP signal</strong> dengan <strong>hasil nyata akun</strong>. Signal bisa
             mencapai TP berapa pun, tetapi profit akun tetap bergantung pada lot, harga fill/slippage, spread, swap, dan komisi
-            broker. Data otomatis diperbarui setiap 15 detik.
+            broker. Data diperbarui realtime selama halaman ini terbuka.
           </Alert>
           {history?.account_error && (
             <Alert severity="warning">
@@ -354,7 +376,7 @@ export default function Positions() {
               <Typography color="text.secondary">Belum ada riwayat eksekusi untuk akun ini.</Typography>
             ) : (
               <TableContainer>
-                <Table size="small" sx={{ minWidth: 1050 }}>
+                <Table size="small" sx={{ minWidth: 1200 }}>
                   <TableHead>
                     <TableRow>
                       <TableCell>Waktu</TableCell>
@@ -364,7 +386,8 @@ export default function Positions() {
                       <TableCell>Status</TableCell>
                       <TableCell>Order</TableCell>
                       <TableCell align="right">Volume</TableCell>
-                      <TableCell align="right">Entry</TableCell>
+                      <TableCell align="right">Entry / Limit</TableCell>
+                      <TableCell align="right">TP / SL</TableCell>
                       <TableCell align="right">Close</TableCell>
                       <TableCell align="right">Profit Akun</TableCell>
                       <TableCell>Reason</TableCell>
@@ -426,7 +449,20 @@ export default function Positions() {
                             </Typography>
                           </TableCell>
                           <TableCell align="right">{fmt(p.volume, 2)}</TableCell>
-                          <TableCell align="right">{fmtPrice(p.open_price ?? p.requested_price)}</TableCell>
+                          <TableCell align="right">
+                            {fmtPrice(p.open_price ?? p.requested_price)}
+                            {p.status === 'pending' && p.requested_price !== null && p.requested_price !== undefined && (
+                              <Typography variant="caption" color="text.secondary" display="block">
+                                limit
+                              </Typography>
+                            )}
+                          </TableCell>
+                          <TableCell align="right">
+                            <Typography variant="body2">{fmtPrice(p.tp)}</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              SL {fmtPrice(p.sl)}
+                            </Typography>
+                          </TableCell>
                           <TableCell align="right">{fmtPrice(p.close_price)}</TableCell>
                           <TableCell align="right">
                             <Typography

@@ -276,8 +276,14 @@ func (s *Service) executeForStrategy(ctx context.Context, strategy *mt5Model.Str
 	if err := s.repo.Insert(ctx, exec); err != nil {
 		return err
 	}
-	if strategy.ExitMode == mt5Model.ExitModeTrailing && status == "open" && posTicket != nil && *posTicket > 0 {
-		if err := s.startTrailing(ctx, strategy.AccountID, *posTicket, strategy); err != nil {
+	// Resolve market orders immediately: some bridge responses only return the
+	// order ticket, so confirm via order/position status instead of waiting for
+	// the periodic sync worker.
+	if exec.Status == "pending" {
+		s.processPending(ctx, []*Execution{exec}, &SyncResult{})
+	}
+	if strategy.ExitMode == mt5Model.ExitModeTrailing && exec.Status == "open" && executionPositionTicket(exec) > 0 {
+		if err := s.startTrailing(ctx, strategy.AccountID, executionPositionTicket(exec), strategy); err != nil {
 			_ = s.repo.UpdateError(ctx, exec.ID, strPtr("start trailing: "+err.Error()))
 		} else {
 			_ = s.repo.MarkTrailingStarted(ctx, exec.ID, true)
@@ -670,29 +676,110 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 				statusMap[st.Ticket] = st
 			}
 		}
+		// Some market orders are already positions even when the order-status
+		// endpoint reports active/not_found or the bridge response only carried
+		// the order ticket. Check position status as a fallback before deciding.
+		posTickets := make([]int64, 0, len(list))
 		for _, e := range list {
-			if e.Ticket != nil && failedTickets[*e.Ticket] {
+			if e.Ticket == nil || *e.Ticket <= 0 {
 				continue
 			}
-			st, ok := statusMap[*e.Ticket]
+			st := statusMap[*e.Ticket]
+			needCheck := st.Status != "active" && st.Status != "placed"
+			if !needCheck && (strings.EqualFold(e.OrderType, "BUY") || strings.EqualFold(e.OrderType, "SELL")) {
+				needCheck = true
+			}
+			if needCheck {
+				posTickets = append(posTickets, *e.Ticket)
+			}
+		}
+		posStatus := make(map[int64]*mt5Service.TradePositionStatus, len(posTickets))
+		failedPosTickets := make(map[int64]bool)
+		for i := 0; i < len(posTickets); i += 100 {
+			end := i + 100
+			if end > len(posTickets) {
+				end = len(posTickets)
+			}
+			statuses, err := s.bridges.TradePositionStatuses(ctx, accountID, posTickets[i:end])
+			if err != nil {
+				for _, t := range posTickets[i:end] {
+					failedPosTickets[t] = true
+				}
+				continue
+			}
+			for j := range statuses {
+				st := statuses[j]
+				if st.Ticket > 0 {
+					posStatus[st.Ticket] = &st
+				}
+			}
+		}
+
+		for _, e := range list {
+			if e.Ticket == nil || *e.Ticket <= 0 {
+				continue
+			}
+			ticket := *e.Ticket
+			if failedTickets[ticket] && failedPosTickets[ticket] {
+				continue
+			}
+			st, ok := statusMap[ticket]
 			if !ok {
-				st = mt5Service.TradeOrderStatus{Ticket: *e.Ticket, Status: "not_found"}
+				st = mt5Service.TradeOrderStatus{Ticket: ticket, Status: "not_found"}
+			}
+			ps := posStatus[ticket]
+			if ps != nil {
+				switch strings.ToLower(ps.Status) {
+				case "open":
+					posID := ticket
+					if ps.Ticket > 0 {
+						posID = ps.Ticket
+					}
+					openPrice := optionalFloat(ps.PriceOpen)
+					p := posID
+					if err := s.repo.UpdateResult(ctx, e.ID, nil, &p, "open", nil, nil, nil); err == nil {
+						e.PositionTicket = &p
+						e.Status = "open"
+						e.OpenPrice = openPrice
+						_ = s.repo.EnsureOpenInfo(ctx, e.ID, openPrice)
+						res.addSynced()
+					}
+					s.ensureTrailing(ctx, e, posID)
+					continue
+				case "closed":
+					openPrice := optionalFloat(ps.PriceOpen)
+					closePrice := optionalFloat(ps.PriceClose)
+					profit := ps.Profit
+					net := ps.NetProfit
+					reason := reasonFromProfit(net, ps.Comment)
+					if err := s.repo.UpdateClosedSnapshot(ctx, e.ID, reason, openPrice, closePrice, &profit, &net, time.Now()); err == nil {
+						e.Status = "closed"
+						res.addSynced()
+					}
+					continue
+				}
 			}
 			switch st.Status {
 			case "filled", "partial", "partially_filled":
 				posID := st.PositionID
 				if posID <= 0 {
-					posID = *e.Ticket
+					posID = ticket
 				}
 				p := posID
+				openPrice := optionalFloat(st.PriceOpen)
 				if err := s.repo.UpdateResult(ctx, e.ID, nil, &p, "open", nil, nil, nil); err == nil {
 					e.PositionTicket = &p
 					e.Status = "open"
+					e.OpenPrice = openPrice
+					_ = s.repo.EnsureOpenInfo(ctx, e.ID, openPrice)
 					res.addSynced()
 				}
 				s.ensureTrailing(ctx, e, posID)
+			case "active", "placed", "open":
+				// Pending limit order still active.
 			case "cancelled", "canceled", "expired", "rejected", "not_found":
 				_ = s.repo.UpdateStatus(ctx, e.ID, "cancelled", strPtr(st.Status), nil)
+				e.Status = "cancelled"
 				res.addSynced()
 			}
 		}
@@ -815,14 +902,15 @@ func (s *Service) syncAccountPositionGroup(ctx context.Context, accountID uuid.U
 
 		switch strings.ToLower(ps.Status) {
 		case "open":
-			openPrice := optionalFloat(ps.PriceOpen)
-			running := ps.RunningProfit
-			if running == 0 && ps.Profit != 0 {
-				running = ps.Profit
-			}
-			if err := s.repo.UpdateOpenSnapshot(ctx, e.ID, openPrice, &running); err == nil {
-				e.Status = "open"
-				res.addSynced()
+			// Only persist once: pending -> open and/or fill a missing entry
+			// price. Running profit stays live in the UI, not in the database.
+			if e.Status != "open" || e.OpenPrice == nil {
+				openPrice := optionalFloat(ps.PriceOpen)
+				if err := s.repo.EnsureOpenInfo(ctx, e.ID, openPrice); err == nil {
+					e.Status = "open"
+					e.OpenPrice = openPrice
+					res.addSynced()
+				}
 			}
 			if e.Status == "open" {
 				s.ensureTrailing(ctx, e, ticket)

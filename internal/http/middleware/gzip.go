@@ -29,6 +29,9 @@ func (w *gzipResponseWriter) decide(code int) {
 		return
 	}
 	ct := strings.ToLower(strings.TrimSpace(w.Header().Get("Content-Type")))
+	if strings.HasPrefix(ct, "text/event-stream") {
+		return
+	}
 	compressible := strings.HasPrefix(ct, "text/") ||
 		strings.Contains(ct, "json") ||
 		strings.Contains(ct, "javascript") ||

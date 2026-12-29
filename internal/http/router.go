@@ -206,6 +206,7 @@ func (r *Router) registerMetaTraderRoutes(api *gin.RouterGroup) {
 		memberAccounts.GET("/:id/bridge-health", r.bridgeHandler.MemberHealth)
 		memberAccounts.GET("/:id/bridge-account", r.bridgeHandler.MemberAccount)
 		memberAccounts.GET("/:id/positions", r.tradingHandler.MemberListPositions)
+		memberAccounts.GET("/:id/positions/stream", r.tradingHandler.MemberStreamPositions)
 		memberAccounts.POST("/:id/positions/reconcile", r.tradingHandler.MemberReconcilePositions)
 		memberAccounts.POST("/:id/bridge-reconcile", r.tradingHandler.MemberReconcileBridgePositions)
 	}
