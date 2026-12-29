@@ -704,7 +704,6 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 			}
 		}
 		posStatus := make(map[int64]*mt5Service.TradePositionStatus, len(posTickets))
-		failedPosTickets := make(map[int64]bool)
 		for i := 0; i < len(posTickets); i += 100 {
 			end := i + 100
 			if end > len(posTickets) {
@@ -712,9 +711,6 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 			}
 			statuses, err := s.bridges.TradePositionStatuses(ctx, accountID, posTickets[i:end])
 			if err != nil {
-				for _, t := range posTickets[i:end] {
-					failedPosTickets[t] = true
-				}
 				continue
 			}
 			for j := range statuses {
@@ -759,11 +755,8 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 				continue
 			}
 			ticket := *e.Ticket
-			if failedTickets[ticket] && failedPosTickets[ticket] {
-				continue
-			}
-			st, ok := statusMap[ticket]
-			if !ok {
+			st, statusOK := statusMap[ticket]
+			if !statusOK {
 				st = mt5Service.TradeOrderStatus{Ticket: ticket, Status: "not_found"}
 			}
 			ps := posStatus[ticket]
@@ -795,6 +788,8 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 						e.OpenPrice = openPrice
 						_ = s.repo.EnsureOpenInfo(ctx, e.ID, openPrice)
 						res.addSynced()
+					} else {
+						s.logger.Warn("mark pending execution open failed", "execution_id", e.ID, "ticket", ticket, "error", err)
 					}
 					s.ensureTrailing(ctx, e, posID)
 					continue
@@ -811,8 +806,13 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 					continue
 				}
 			}
+			if !statusOK && failedTickets[ticket] {
+				// Status APIs failed (network/validation); leave pending and
+				// retry on the next tick instead of cancelling the execution.
+				continue
+			}
 			switch st.Status {
-			case "filled", "partial", "partially_filled":
+			case "filled", "partial", "partially_filled", "open":
 				posID := st.PositionID
 				if posID <= 0 {
 					posID = ticket
@@ -825,9 +825,11 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 					e.OpenPrice = openPrice
 					_ = s.repo.EnsureOpenInfo(ctx, e.ID, openPrice)
 					res.addSynced()
+				} else {
+					s.logger.Warn("mark pending execution open failed", "execution_id", e.ID, "ticket", ticket, "error", err)
 				}
 				s.ensureTrailing(ctx, e, posID)
-			case "active", "placed", "open":
+			case "active", "placed":
 				// Pending limit order still active.
 			case "cancelled", "canceled", "expired", "rejected", "not_found":
 				_ = s.repo.UpdateStatus(ctx, e.ID, "cancelled", strPtr(st.Status), nil)
