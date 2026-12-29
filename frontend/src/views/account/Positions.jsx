@@ -34,6 +34,19 @@ const statusColors = {
   failed: 'error'
 };
 
+function statusLabel(p) {
+  if (p.status === 'pending') {
+    return String(p.order_type || '').includes('LIMIT') || String(p.order_type || '').includes('STOP')
+      ? 'Pending Order'
+      : 'Menunggu Open';
+  }
+  if (p.status === 'open') return 'Open (Posisi)';
+  if (p.status === 'closed') return 'Closed';
+  if (p.status === 'cancelled') return 'Cancelled';
+  if (p.status === 'failed') return 'Failed';
+  return p.status || '-';
+}
+
 const reasonColors = {
   tp: 'success',
   sl: 'error',
@@ -435,7 +448,12 @@ export default function Positions() {
                             </Typography>
                           </TableCell>
                           <TableCell>
-                            <Chip size="small" label={p.status} color={statusColors[p.status] || 'default'} />
+                            <Chip
+                              size="small"
+                              label={statusLabel(p)}
+                              color={statusColors[p.status] || 'default'}
+                              title={`status eksekusi: ${p.status}`}
+                            />
                             {p.last_error && (
                               <Typography variant="caption" color="error.main" display="block" sx={{ maxWidth: 180 }} noWrap title={p.last_error}>
                                 {p.last_error}

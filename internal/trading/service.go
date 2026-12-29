@@ -679,18 +679,28 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 		// Some market orders are already positions even when the order-status
 		// endpoint reports active/not_found or the bridge response only carried
 		// the order ticket. Check position status as a fallback before deciding.
+		// Always check positions for pending executions: some bridges keep
+		// reporting a filled limit order as active, while its position already
+		// exists and P&L moves. Position status is the source of truth.
+		posTicketSet := make(map[int64]struct{}, len(list))
 		posTickets := make([]int64, 0, len(list))
+		addPosTicket := func(t int64) {
+			if t <= 0 {
+				return
+			}
+			if _, seen := posTicketSet[t]; seen {
+				return
+			}
+			posTicketSet[t] = struct{}{}
+			posTickets = append(posTickets, t)
+		}
 		for _, e := range list {
 			if e.Ticket == nil || *e.Ticket <= 0 {
 				continue
 			}
-			st := statusMap[*e.Ticket]
-			needCheck := st.Status != "active" && st.Status != "placed"
-			if !needCheck && (strings.EqualFold(e.OrderType, "BUY") || strings.EqualFold(e.OrderType, "SELL")) {
-				needCheck = true
-			}
-			if needCheck {
-				posTickets = append(posTickets, *e.Ticket)
+			addPosTicket(*e.Ticket)
+			if st, ok := statusMap[*e.Ticket]; ok && st.PositionID > 0 {
+				addPosTicket(st.PositionID)
 			}
 		}
 		posStatus := make(map[int64]*mt5Service.TradePositionStatus, len(posTickets))
@@ -728,12 +738,17 @@ func (s *Service) processPending(ctx context.Context, execs []*Execution, res *S
 				st = mt5Service.TradeOrderStatus{Ticket: ticket, Status: "not_found"}
 			}
 			ps := posStatus[ticket]
+			if ps == nil && st.PositionID > 0 {
+				ps = posStatus[st.PositionID]
+			}
 			if ps != nil {
 				switch strings.ToLower(ps.Status) {
 				case "open":
 					posID := ticket
 					if ps.Ticket > 0 {
 						posID = ps.Ticket
+					} else if st.PositionID > 0 {
+						posID = st.PositionID
 					}
 					openPrice := optionalFloat(ps.PriceOpen)
 					p := posID
