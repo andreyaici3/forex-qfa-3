@@ -98,6 +98,23 @@ type InstallListItem struct {
 	RemovedAt       *string        `json:"removed_at,omitempty"`
 	Result          map[string]any `json:"result,omitempty"`
 	Error           *string        `json:"error,omitempty"`
+	// Diisi handler dari job remove_bridge terkait.
+	SourceJobID *string      `json:"source_job_id,omitempty"`
+	AccountDir  *string      `json:"account_dir,omitempty"`
+	Removal     *RemovalInfo `json:"removal,omitempty"`
+}
+
+// RemovalInfo merangkum progres job remove_bridge untuk monitoring per install.
+type RemovalInfo struct {
+	JobID      string  `json:"job_id"`
+	Status     string  `json:"status"`
+	Step       string  `json:"step,omitempty"`
+	Progress   *int    `json:"progress,omitempty"`
+	Message    string  `json:"message,omitempty"`
+	Level      string  `json:"level,omitempty"`
+	Error      string  `json:"error,omitempty"`
+	UpdatedAt  *string `json:"updated_at,omitempty"`
+	FinishedAt *string `json:"finished_at,omitempty"`
 }
 
 type NotifyConfig struct {
@@ -273,9 +290,9 @@ func (c *Client) RotateAgentToken(ctx context.Context, vpsID string) (json.RawMe
 	return c.do(ctx, http.MethodPost, "/api/v1/vps/"+url.PathEscape(vpsID)+"/agent-token/rotate", nil, nil, "")
 }
 
-// ListInstalls mengambil riwayat job install / update_env dari orkestrator.
-// Filter kosong berarti semua.
-func (c *Client) ListInstalls(ctx context.Context, vpsID, status, kind string) ([]InstallListItem, error) {
+// ListInstalls mengambil riwayat job install / update_env / remove_bridge
+// dari orkestrator. Filter kosong berarti semua.
+func (c *Client) ListInstalls(ctx context.Context, vpsID, status, kind string, includeRemoved bool) ([]InstallListItem, error) {
 	q := url.Values{}
 	if strings.TrimSpace(vpsID) != "" {
 		q.Set("vps_id", strings.TrimSpace(vpsID))
@@ -285,6 +302,9 @@ func (c *Client) ListInstalls(ctx context.Context, vpsID, status, kind string) (
 	}
 	if strings.TrimSpace(kind) != "" {
 		q.Set("kind", strings.TrimSpace(kind))
+	}
+	if includeRemoved {
+		q.Set("include_removed", "true")
 	}
 	raw, err := c.do(ctx, http.MethodGet, "/api/v1/installs", q, nil, "")
 	if err != nil {
@@ -374,14 +394,16 @@ func (c *Client) DeleteVPS(ctx context.Context, vpsID string) (json.RawMessage, 
 	return c.do(ctx, http.MethodDelete, "/api/v1/vps/"+url.PathEscape(vpsID), nil, nil, "")
 }
 
-func (c *Client) DeleteVPSBridge(ctx context.Context, vpsID string, installDir ...string) (json.RawMessage, error) {
+func (c *Client) DeleteVPSBridge(ctx context.Context, vpsID, installDir string, force bool) (json.RawMessage, error) {
 	if strings.TrimSpace(vpsID) == "" {
 		return nil, errors.New("vps_id wajib diisi")
 	}
-	var q url.Values
-	if len(installDir) > 0 && strings.TrimSpace(installDir[0]) != "" {
-		q = url.Values{}
-		q.Set("install_dir", strings.TrimSpace(installDir[0]))
+	q := url.Values{}
+	if dir := strings.TrimSpace(installDir); dir != "" {
+		q.Set("install_dir", dir)
+	}
+	if force {
+		q.Set("force", "true")
 	}
 	return c.do(ctx, http.MethodDelete, "/api/v1/vps/"+url.PathEscape(vpsID)+"/bridge", q, nil, "")
 }

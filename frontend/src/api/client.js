@@ -328,8 +328,15 @@ export const orchestratorApi = {
     apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/agent-config${qs({ install_dir: installDir })}`),
   getVps: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}`),
   deleteVps: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}`, { method: 'DELETE' }),
-  deleteVpsBridge: (vpsId, installDir) =>
-    apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/bridge${qs({ install_dir: installDir })}`, { method: 'DELETE' }),
+  deleteVpsBridge: (vpsId, params) =>
+    apiRequest(
+      `/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/bridge${
+        typeof params === 'object' && params !== null
+          ? qs({ install_dir: params.install_dir, job_id: params.job_id, force: params.force })
+          : qs({ install_dir: params })
+      }`,
+      { method: 'DELETE' }
+    ),
   getVpsEnv: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/env`),
   rotateToken: (vpsId) => apiRequest(`/admin/orchestrator/vps/${encodeURIComponent(vpsId)}/rotate-token`, { method: 'POST' }),
   uploadEnv: (vpsId, payload) =>

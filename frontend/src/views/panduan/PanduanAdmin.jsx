@@ -118,11 +118,13 @@ export default function PanduanAdmin() {
             <Grid size={{ xs: 12, md: 6 }}>
               <Section title="Upload .env & Hapus Bridge di VPS">
                 <Row label="Upload .env">Panel orkestrator mengirim `.env` yang disusun server ke folder `bridge` di VPS. Agent menulis `.env` + backup `.env.bak`; bridge tidak restart otomatis, restart manual jika perlu.</Row>
-                <Row label="Hapus Bridge di VPS">Tombol Hapus Bridge di baris VPS membuat job `remove_bridge`. Agent menghapus folder `bridge` (termasuk `.venv` dan `.env`), folder MT5 tidak dihapus. Hentikan proses bridge manual di VPS dulu.</Row>
+                <Row label="Hapus Bridge + MT5">Tombol Hapus Bridge + MT5 di baris MT5 terpasang membuat job `remove_bridge`. Agent menghapus folder akun penuh (`mt5.target_dir`, berisi `mt5` dan `bridge` termasuk `.venv` dan `.env`). Progres job (status/step/progress/pesan) tampil di baris tersebut dan auto-refresh selama berjalan. Hentikan proses MT5/bridge manual di VPS dulu.</Row>
+                <Row label="Tanpa Agent">Tombol Tanpa Agent menandai install terhapus paksa (`force=true`, tanpa antrean job agent) untuk kasus folder sudah dihapus manual di VPS. Port dan folder akun langsung bebas dipakai lagi.</Row>
+                <Row label="Hapus VPS">Hapus VPS hanya menghapus registrasi VPS + riwayat job di orkestrator; file di Windows VPS tidak ikut terhapus.</Row>
                 <Row label="Konfigurasi">Pastikan `MT5_ORCHESTRATOR_URL`, `MT5_ORCHESTRATOR_API_KEY`, dan timeout `.env` backend benar.</Row>
                 <Alert severity="warning">
-                  Hapus Bridge di VPS bersifat destruktif untuk folder bridge di VPS. Konfirmasi target VPS dan install_dir
-                  sebelum menjalankan job.
+                  Hapus Bridge + MT5 bersifat destruktif untuk folder akun di VPS (MT5 + bridge). Konfirmasi target VPS dan
+                  folder akun sebelum menjalankan job.
                 </Alert>
               </Section>
             </Grid>

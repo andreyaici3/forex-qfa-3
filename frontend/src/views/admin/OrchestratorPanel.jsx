@@ -32,10 +32,12 @@ import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
 
 import MainCard from 'ui-component/cards/MainCard';
+import ConfirmDialog from 'ui-component/ConfirmDialog';
 import { orchestratorApi } from 'api/client';
 
 function toDateValue(v) {
@@ -199,7 +201,11 @@ function TutorialContent() {
         <strong>Catatan port:</strong> daftar port terpakai menggabungkan daftar install aktif dari orkestrator + registry
         deployment aplikasi. Port layanan lain yang dipasang manual di luar orkestrator/aplikasi tidak terdeteksi otomatis —
         pilih port di range saran (10000-60000) atau pastikan tidak bentrok. Rotate Token mencabut token agent lama secara
-        permanen dan wajib download ulang config agent di Windows VPS.
+        permanen dan wajib download ulang config agent di Windows VPS.{' '}
+        <strong>Hapus Bridge + MT5</strong> (baris MT5 terpasang) membuat job remove_bridge lewat agent untuk menghapus folder
+        akun penuh (MT5 + bridge) dan memantau progresnya di baris tersebut; <strong>Tanpa Agent</strong> menandai install
+        terhapus paksa tanpa antrean job (folder sudah dihapus manual di VPS). <strong>Hapus VPS</strong> hanya menghapus
+        registrasi VPS + riwayat job di orkestrator, file di Windows VPS tidak ikut terhapus.
       </Alert>
     </Stack>
   );
@@ -242,9 +248,11 @@ export default function OrchestratorPanel({ accounts = [] }) {
   const [installs, setInstalls] = useState([]);
   const [installsLoading, setInstallsLoading] = useState(false);
   const [installsError, setInstallsError] = useState('');
-  const [installFilter, setInstallFilter] = useState({ vps_id: '', status: '', kind: 'install' });
+  const [installFilter, setInstallFilter] = useState({ vps_id: '', status: '', kind: 'install', include_removed: false });
 
   const [rawView, setRawView] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const rememberJob = useCallback((id) => {
     if (!id) return;
@@ -297,6 +305,7 @@ export default function OrchestratorPanel({ accounts = [] }) {
       if (installFilter.vps_id) params.vps_id = installFilter.vps_id;
       if (installFilter.status) params.status = installFilter.status;
       if (installFilter.kind) params.kind = installFilter.kind;
+      if (installFilter.include_removed) params.include_removed = 'true';
       const data = await orchestratorApi.listInstalls(params);
       setInstalls(data?.installs || (Array.isArray(data) ? data : []));
     } catch (err) {
@@ -310,6 +319,18 @@ export default function OrchestratorPanel({ accounts = [] }) {
   useEffect(() => {
     loadInstalls();
   }, [loadInstalls]);
+
+  useEffect(() => {
+    const hasActiveRemoval = installs.some((it) => {
+      const st = String(it.removal?.status || '').toLowerCase();
+      return st === 'queued' || st === 'claimed' || st === 'running';
+    });
+    if (!hasActiveRemoval || !status?.configured) return undefined;
+    const timer = window.setInterval(() => {
+      loadInstalls();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [installs, status, loadInstalls]);
 
   const createVPS = async () => {
     setVpsError('');
@@ -379,35 +400,101 @@ export default function OrchestratorPanel({ accounts = [] }) {
     }
   };
 
-  const deleteVpsBridge = async (vps) => {
-    const installDir = window.prompt(
-      `Hapus bridge di VPS ${vps.id}.\nKosongkan Install Dir untuk menghapus bridge sukses terakhir.\n\nInstall Dir (opsional):`,
-      ''
-    );
-    if (installDir === null) return;
-    const ok = window.confirm(
-      `Hapus folder bridge di VPS ${vps.id}${installDir.trim() ? ` (${installDir.trim()})` : ''}? Folder MT5 tidak dihapus. Pastikan proses bridge sudah dihentikan di VPS.`
-    );
-    if (!ok) return;
-    setBusy(`delbridge:${vps.id}`);
-    setError('');
-    setSuccess('');
+  const closeConfirmDialog = () => {
+    if (!confirmBusy) setConfirmDialog(null);
+  };
+
+  const handleConfirmDialog = async () => {
+    if (!confirmDialog) return;
+    setConfirmBusy(true);
     try {
-      const data = await orchestratorApi.deleteVpsBridge(vps.id, installDir.trim() || undefined);
-      const res = data?.result || {};
-      setSuccess(res.message || `Permintaan hapus bridge ${vps.id} masuk antrean; menunggu agent VPS.`);
-      const jid = res.job_id || '';
-      if (jid) {
-        setJobId(jid);
-        rememberJob(jid);
-        await loadJob(jid);
-      }
-      await loadInstalls();
+      await confirmDialog.onConfirm();
+      setConfirmDialog(null);
     } catch (err) {
-      setError(err.message || 'Gagal hapus bridge di VPS');
+      setConfirmDialog((prev) => (prev ? { ...prev, error: err.message || 'Aksi gagal' } : prev));
     } finally {
-      setBusy('');
+      setConfirmBusy(false);
     }
+  };
+
+  const requestDeleteVPS = (vps) => {
+    setConfirmDialog({
+      title: 'Hapus VPS dari Daftar',
+      message:
+        `VPS "${vps.id}" akan dihapus dari daftar orkestrator beserta seluruh riwayat job/event dan .env tersimpan. ` +
+        'Token agent langsung tidak berlaku. File MT5/bridge di Windows VPS TIDAK ikut terhapus — gunakan tombol "Hapus Bridge + MT5" ' +
+        'pada baris MT5 terpasang bila ingin membersihkan folder akun lewat agent terlebih dahulu.',
+      confirmLabel: 'Hapus VPS',
+      onConfirm: async () => {
+        setBusy(`delete-vps:${vps.id}`);
+        setError('');
+        setSuccess('');
+        try {
+          await orchestratorApi.deleteVps(vps.id);
+          setSuccess(`VPS ${vps.id} dihapus dari daftar orkestrator. File bridge/MT5 di Windows VPS tidak dihapus.`);
+          if (configVps?.id === vps.id) setConfigVps(null);
+          if (uploadForm.vps_id === vps.id) setUploadForm((f) => ({ ...f, vps_id: '' }));
+          await loadOrchestrator();
+          await loadInstalls();
+        } catch (err) {
+          const msg = err.message || 'Gagal menghapus VPS';
+          setError(msg);
+          throw new Error(msg);
+        } finally {
+          setBusy('');
+        }
+      }
+    });
+  };
+
+  const requestRemoveBridge = (target, force = false) => {
+    const it = target?.vps_id ? target : null;
+    const vpsId = it ? it.vps_id : target?.id;
+    if (!vpsId) return;
+    if (it && ((it.kind && it.kind !== 'install') || it.status !== 'succeeded')) return;
+    const folder = it ? it.account_dir || it.mt5_target_dir || it.install_dir || '-' : 'bridge sukses terakhir';
+    setConfirmDialog({
+      title: force ? 'Hapus Paksa Tanpa Agent' : 'Hapus Bridge + MT5',
+      message: force
+        ? `Install pada VPS "${vpsId}" di folder "${folder}" akan ditandai terhapus TANPA membuat job ke agent Windows. ` +
+          'Gunakan ini hanya bila folder MT5 + bridge sudah dihapus manual di VPS. Port dan folder akun langsung bebas dipakai lagi.'
+        : `Folder akun "${folder}" pada VPS "${vpsId}" akan dihapus lewat agent (job remove_bridge). ` +
+          'Agent menghapus folder akun penuh berisi MT5 + bridge (termasuk .venv dan .env). ' +
+          'Pastikan proses MT5/bridge sudah dihentikan di Windows VPS. Job install sumber ditandai terhapus setelah job sukses.',
+      confirmLabel: force ? 'Hapus Paksa' : 'Hapus Bridge + MT5',
+      onConfirm: async () => {
+        setBusy(`remove-bridge:${it ? it.job_id : vpsId}${force ? ':force' : ''}`);
+        setError('');
+        setSuccess('');
+        try {
+          const data = await orchestratorApi.deleteVpsBridge(vpsId, {
+            install_dir: it?.install_dir || undefined,
+            job_id: it?.job_id || undefined,
+            force: force ? 'true' : undefined
+          });
+          const jid = data?.job_id || data?.result?.job_id || '';
+          setSuccess(
+            data?.result?.message ||
+              (force
+                ? `Install ${vpsId} (${folder}) ditandai terhapus paksa tanpa agent.`
+                : `Permintaan hapus bridge + MT5 ${vpsId} (${folder}) masuk antrean${jid ? ` sebagai job ${jid}` : ''}.`)
+          );
+          if (jid) {
+            setJobId(jid);
+            rememberJob(jid);
+            await loadJob(jid);
+          }
+          await loadInstalls();
+          await loadOrchestrator();
+        } catch (err) {
+          const msg = err.message || 'Gagal menghapus bridge';
+          setError(msg);
+          throw new Error(msg);
+        } finally {
+          setBusy('');
+        }
+      }
+    });
   };
 
   const loadJob = useCallback(
@@ -686,10 +773,11 @@ export default function OrchestratorPanel({ accounts = [] }) {
                               <Button
                                 size="small"
                                 color="error"
-                                onClick={() => deleteVpsBridge(v)}
-                                disabled={busy === `delbridge:${v.id}`}
+                                startIcon={<DeleteOutlineIcon />}
+                                onClick={() => requestDeleteVPS(v)}
+                                disabled={busy === `delete-vps:${v.id}`}
                               >
-                                {busy === `delbridge:${v.id}` ? 'Menghapus...' : 'Hapus Bridge'}
+                                {busy === `delete-vps:${v.id}` ? 'Menghapus...' : 'Hapus VPS'}
                               </Button>
                             </Stack>
                           </TableCell>
@@ -761,8 +849,16 @@ export default function OrchestratorPanel({ accounts = [] }) {
                     <MenuItem value="">Semua</MenuItem>
                     <MenuItem value="install">install</MenuItem>
                     <MenuItem value="update_env">update_env</MenuItem>
+                    <MenuItem value="remove_bridge">remove_bridge</MenuItem>
                   </Select>
                 </FormControl>
+                <Button
+                  size="small"
+                  variant={installFilter.include_removed ? 'contained' : 'outlined'}
+                  onClick={() => setInstallFilter({ ...installFilter, include_removed: !installFilter.include_removed })}
+                >
+                  {installFilter.include_removed ? 'Termasuk terhapus' : 'Tampilkan terhapus'}
+                </Button>
               </Stack>
               {installsError && <Alert severity="error" sx={{ mb: 1.5 }}>{installsError}</Alert>}
               {installsLoading ? (
@@ -787,6 +883,7 @@ export default function OrchestratorPanel({ accounts = [] }) {
                         <TableCell>MT5</TableCell>
                         <TableCell>Waktu</TableCell>
                         <TableCell>Error</TableCell>
+                        <TableCell align="right">Aksi</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -844,6 +941,75 @@ export default function OrchestratorPanel({ accounts = [] }) {
                               <Typography variant="caption" color="error">
                                 {it.error || '-'}
                               </Typography>
+                            </TableCell>
+                            <TableCell align="right">
+                              {(it.kind || 'install') === 'install' && st === 'succeeded' && !it.removed_at ? (
+                                <Stack spacing={0.75} alignItems="flex-end">
+                                  <Stack direction="row" spacing={0.5}>
+                                    <Button
+                                      size="small"
+                                      color="error"
+                                      startIcon={<DeleteOutlineIcon />}
+                                      onClick={() => requestRemoveBridge(it, false)}
+                                      disabled={busy === `remove-bridge:${it.job_id}` || busy === `remove-bridge:${it.job_id}:force`}
+                                    >
+                                      Hapus Bridge + MT5
+                                    </Button>
+                                    <Button
+                                      size="small"
+                                      color="warning"
+                                      variant="outlined"
+                                      onClick={() => requestRemoveBridge(it, true)}
+                                      disabled={busy === `remove-bridge:${it.job_id}` || busy === `remove-bridge:${it.job_id}:force`}
+                                    >
+                                      Tanpa Agent
+                                    </Button>
+                                  </Stack>
+                                  {it.removal && (
+                                    <Box sx={{ minWidth: 200, textAlign: 'left' }}>
+                                      <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                                        <Chip
+                                          size="small"
+                                          label={`hapus: ${it.removal.status || '-'}`}
+                                          color={
+                                            it.removal.status === 'succeeded'
+                                              ? 'success'
+                                              : it.removal.status === 'failed'
+                                                ? 'error'
+                                                : it.removal.status === 'queued'
+                                                  ? 'warning'
+                                                  : 'info'
+                                          }
+                                        />
+                                        {it.removal.step && <Chip size="small" variant="outlined" label={it.removal.step} />}
+                                        {it.removal.progress !== undefined && it.removal.progress !== null && (
+                                          <Typography variant="caption" color="text.secondary">
+                                            {it.removal.progress}%
+                                          </Typography>
+                                        )}
+                                      </Stack>
+                                      {it.removal.message && (
+                                        <Typography variant="caption" color={it.removal.status === 'failed' ? 'error' : 'text.secondary'} display="block">
+                                          {it.removal.message}
+                                        </Typography>
+                                      )}
+                                      {it.removal.job_id && (
+                                        <Button
+                                          size="small"
+                                          sx={{ p: 0, minWidth: 0, fontSize: 11, fontFamily: 'monospace' }}
+                                          onClick={() => loadJob(it.removal.job_id)}
+                                        >
+                                          lacak {it.removal.job_id}
+                                        </Button>
+                                      )}
+                                    </Box>
+                                  )}
+                                </Stack>
+                              ) : (
+                                <Typography variant="caption" color="text.secondary">
+                                  {it.removed_at ? `terhapus ${formatDate(it.removed_at)}` : '-'}
+                                </Typography>
+                              )}
                             </TableCell>
                           </TableRow>
                         );
@@ -1144,6 +1310,17 @@ export default function OrchestratorPanel({ accounts = [] }) {
           <Button onClick={() => setRawView(null)}>Tutup</Button>
         </DialogActions>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        error={confirmDialog?.error}
+        loading={confirmBusy}
+        onClose={closeConfirmDialog}
+        onConfirm={handleConfirmDialog}
+      />
     </MainCard>
   );
 }

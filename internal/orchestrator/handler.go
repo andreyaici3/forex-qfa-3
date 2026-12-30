@@ -29,6 +29,8 @@ type BridgeProvider interface {
 	Get(ctx context.Context, accountID uuid.UUID) (*model.Bridge, error)
 	EnsureDeploymentBridge(ctx context.Context, accountID uuid.UUID, host string, port int, terminalPath ...string) (*model.Bridge, string, error)
 	RenderEnv(ctx context.Context, accountID uuid.UUID) (string, error)
+	Delete(ctx context.Context, accountID uuid.UUID) error
+	NotifySecrets(ctx context.Context, accountID uuid.UUID) (telegramToken, webhookSecret string, err error)
 }
 
 type CreateVPSRequest struct {
@@ -274,6 +276,10 @@ func (h *Handler) handleDeleteVPS(c *gin.Context) {
 		writeOrchError(c, err)
 		return
 	}
+	if err := h.deleteDeploymentsForVPS(c.Request.Context(), vpsID); err != nil {
+		response.InternalServerError(c, "VPS dihapus di orkestrator tetapi gagal bersihkan deployment lokal: "+err.Error())
+		return
+	}
 	response.Success(c, http.StatusOK, "VPS deleted successfully", gin.H{"result": res})
 }
 
@@ -300,12 +306,118 @@ func (h *Handler) handleDeleteVPSBridge(c *gin.Context) {
 		response.BadRequest(c, "vps_id wajib diisi")
 		return
 	}
-	res, err := h.client.DeleteVPSBridge(c.Request.Context(), vpsID, c.Query("install_dir"))
+	installDir := strings.TrimSpace(c.Query("install_dir"))
+	jobID := strings.TrimSpace(c.Query("job_id"))
+	force, _ := strconv.ParseBool(strings.TrimSpace(c.Query("force")))
+	if !force && jobID != "" {
+		if existingJob, existingStatus := h.removeBridgeJobIDForInstall(c.Request.Context(), vpsID, jobID); existingJob != "" && existingStatus != "succeeded" {
+			response.Success(c, http.StatusAccepted, "Bridge removal already queued", gin.H{
+				"vps_id": vpsID, "job_id": existingJob, "source_job_id": jobID,
+				"install_dir": installDir, "existing": true,
+			})
+			return
+		}
+	}
+	if installDir == "" && jobID != "" {
+		jobRaw, err := h.client.GetInstall(c.Request.Context(), jobID)
+		if err != nil {
+			writeOrchError(c, err)
+			return
+		}
+		if jobVPS := rawField(jobRaw, "vps_id"); jobVPS != "" && jobVPS != vpsID {
+			response.BadRequest(c, fmt.Sprintf("job %s bukan milik VPS %s", jobID, vpsID))
+			return
+		}
+		installDir = installDirFromJob(jobRaw)
+		if installDir == "" {
+			response.BadRequest(c, fmt.Sprintf("install_dir tidak ditemukan pada job %s", jobID))
+			return
+		}
+	}
+	res, err := h.client.DeleteVPSBridge(c.Request.Context(), vpsID, installDir, force)
 	if err != nil {
 		writeOrchError(c, err)
 		return
 	}
-	response.Success(c, http.StatusAccepted, "Bridge removal queued successfully", gin.H{"result": res})
+	newJobID := rawField(res, "job_id")
+	sourceJobID := rawField(res, "source_job_id")
+	if sourceJobID != "" && rawBool(res, "forced") {
+		_ = h.markDeploymentRemoved(c.Request.Context(), sourceJobID)
+		_ = h.clearDeploymentAccountBridge(c.Request.Context(), sourceJobID)
+	}
+	data := gin.H{
+		"vps_id": vpsID, "job_id": newJobID, "source_job_id": sourceJobID,
+		"install_dir": installDir, "result": res, "forced": rawBool(res, "forced"),
+	}
+	if dir := rawField(res, "install_dir"); dir != "" {
+		data["install_dir"] = dir
+	}
+	if acctDir := rawField(res, "account_dir"); acctDir != "" {
+		data["account_dir"] = acctDir
+	}
+	h.logger.Info("orchestrator bridge remove requested",
+		"vps_id", vpsID, "install_dir", installDir, "job_id", newJobID,
+		"source_job_id", sourceJobID, "force", force)
+	response.Success(c, http.StatusAccepted, "Bridge removal queued successfully", data)
+}
+
+// removeBridgeJobIDForInstall mencari job remove_bridge yang masih berjalan
+// untuk install sumber supaya request berulang idempoten (tidak 409).
+func (h *Handler) removeBridgeJobIDForInstall(ctx context.Context, vpsID, sourceJobID string) (string, string) {
+	if !h.configured() || sourceJobID == "" {
+		return "", ""
+	}
+	list, err := h.client.ListInstalls(ctx, vpsID, "", "remove_bridge", true)
+	if err != nil {
+		return "", ""
+	}
+	for _, it := range list {
+		if it.Status == "failed" {
+			continue
+		}
+		source := removalSourceJobID(it)
+		if source == "" {
+			if raw, err := h.client.GetInstall(ctx, it.JobID); err == nil {
+				source = removalSourceFromJobRaw(raw)
+			}
+		}
+		if source == sourceJobID {
+			return it.JobID, it.Status
+		}
+	}
+	return "", ""
+}
+
+func removalSourceFromJobRaw(raw json.RawMessage) string {
+	var payload struct {
+		Config json.RawMessage `json:"config"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	return rawField(payload.Config, "source_job_id")
+}
+
+func installDirFromJob(raw json.RawMessage) string {
+	if dir := rawField(raw, "install_dir"); dir != "" {
+		return dir
+	}
+	var payload struct {
+		Config json.RawMessage `json:"config"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	for _, nested := range []json.RawMessage{payload.Result, payload.Config} {
+		if len(nested) == 0 {
+			continue
+		}
+		if dir := rawField(nested, "install_dir"); dir != "" {
+			return dir
+		}
+	}
+	return ""
 }
 
 // handleGetVPSEnv godoc
@@ -465,7 +577,7 @@ func (h *Handler) handleUploadEnv(c *gin.Context) {
 			installDir = localDir
 		}
 		if jobID != "" && h.configured() {
-			if list, lerr := h.client.ListInstalls(c.Request.Context(), vpsID, "", "install"); lerr == nil {
+			if list, lerr := h.client.ListInstalls(c.Request.Context(), vpsID, "", "install", false); lerr == nil {
 				for i := range list {
 					if list[i].JobID == jobID && list[i].InstallDir != nil && strings.TrimSpace(*list[i].InstallDir) != "" {
 						installDir = strings.TrimSpace(*list[i].InstallDir)
@@ -558,12 +670,11 @@ func (h *Handler) handleListInstalls(c *gin.Context) {
 	if !h.requireConfigured(c) {
 		return
 	}
-	list, err := h.client.ListInstalls(
-		c.Request.Context(),
-		c.Query("vps_id"),
-		c.Query("status"),
-		c.Query("kind"),
-	)
+	vpsID := strings.TrimSpace(c.Query("vps_id"))
+	status := strings.TrimSpace(c.Query("status"))
+	kind := strings.TrimSpace(c.Query("kind"))
+	includeRemoved := strings.EqualFold(strings.TrimSpace(c.Query("include_removed")), "true")
+	list, err := h.client.ListInstalls(c.Request.Context(), vpsID, status, kind, includeRemoved)
 	if err != nil {
 		writeOrchError(c, err)
 		return
@@ -571,7 +682,136 @@ func (h *Handler) handleListInstalls(c *gin.Context) {
 	if list == nil {
 		list = []InstallListItem{}
 	}
+	removals := h.loadRemovals(c.Request.Context(), vpsID, list)
+	for i := range list {
+		if list[i].Kind != "" && list[i].Kind != "install" {
+			continue
+		}
+		if info, ok := removals[list[i].JobID]; ok {
+			list[i].Removal = info
+		}
+	}
 	response.Success(c, http.StatusOK, "Install list retrieved successfully", gin.H{"installs": list})
+}
+
+// loadRemovals mengambil job remove_bridge (termasuk yang sudah selesai) dan
+// memetakan source_job_id install -> progres hapus terbaru untuk monitoring.
+func (h *Handler) loadRemovals(ctx context.Context, vpsID string, installs []InstallListItem) map[string]*RemovalInfo {
+	out := map[string]*RemovalInfo{}
+	relevant := make(map[string]bool, len(installs))
+	for _, it := range installs {
+		if it.Kind == "" || it.Kind == "install" {
+			relevant[it.JobID] = true
+		}
+	}
+	if len(relevant) == 0 {
+		return out
+	}
+	rmList, err := h.client.ListInstalls(ctx, vpsID, "", "remove_bridge", true)
+	if err != nil {
+		return out
+	}
+	for _, rm := range rmList {
+		source := removalSourceJobID(rm)
+		if source == "" {
+			if raw, err := h.client.GetInstall(ctx, rm.JobID); err == nil {
+				source = removalSourceFromJobRaw(raw)
+			}
+		}
+		if source == "" || !relevant[source] {
+			continue
+		}
+		info := &RemovalInfo{
+			JobID: rm.JobID, Status: rm.Status, Error: stringVal(rm.Error),
+			UpdatedAt: rm.UpdatedAt, FinishedAt: rm.FinishedAt,
+		}
+		if rm.Status == "succeeded" {
+			// Sinkronkan registry lokal saat job hapus sudah selesai.
+			_ = h.markDeploymentRemoved(ctx, source)
+			_ = h.clearDeploymentAccountBridge(ctx, source)
+		}
+		if rm.Status != "succeeded" {
+			if eventsRaw, eerr := h.client.GetInstallEvents(ctx, rm.JobID); eerr == nil {
+				info.Step, info.Progress, info.Message, info.Level = lastEventProgress(eventsRaw)
+			}
+		}
+		if rm.Status == "failed" && info.Message == "" {
+			info.Message = info.Error
+		}
+		if prev, exists := out[source]; !exists || removalNewer(info, prev) {
+			out[source] = info
+		}
+	}
+	return out
+}
+
+func removalNewer(a, b *RemovalInfo) bool {
+	at, bt := "", ""
+	if a != nil && a.UpdatedAt != nil {
+		at = *a.UpdatedAt
+	}
+	if b != nil && b.UpdatedAt != nil {
+		bt = *b.UpdatedAt
+	}
+	return at > bt
+}
+
+func lastEventProgress(raw json.RawMessage) (step string, progress *int, message, level string) {
+	var events []map[string]any
+	if err := json.Unmarshal(raw, &events); err != nil {
+		return "", nil, "", ""
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		if s, ok := ev["step"].(string); ok && s != "" {
+			step = s
+		}
+		if v, ok := ev["progress"].(float64); ok {
+			p := int(v)
+			progress = &p
+		}
+		if s, ok := ev["message"].(string); ok && s != "" {
+			message = s
+		}
+		if s, ok := ev["level"].(string); ok && s != "" {
+			level = s
+		}
+		return
+	}
+	return "", nil, "", ""
+}
+
+func removalSourceJobID(it InstallListItem) string {
+	if it.SourceJobID != nil && strings.TrimSpace(*it.SourceJobID) != "" {
+		return strings.TrimSpace(*it.SourceJobID)
+	}
+	if it.Result != nil {
+		if v, ok := it.Result["source_job_id"].(string); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func stringVal(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return strings.TrimSpace(*v)
+}
+
+func removeBridgeSourceJobID(raw json.RawMessage) string {
+	var payload struct {
+		Kind   string          `json:"kind"`
+		Config json.RawMessage `json:"config"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	if payload.Kind != "remove_bridge" {
+		return ""
+	}
+	return rawField(payload.Config, "source_job_id")
 }
 
 // handleGetInstall godoc
@@ -603,6 +843,12 @@ func (h *Handler) handleGetInstall(c *gin.Context) {
 	}
 	if status := rawStatus(res); status != "" {
 		_ = h.updateDeploymentStatus(c.Request.Context(), jobID, status)
+		if strings.EqualFold(status, "succeeded") {
+			if sourceJobID := removeBridgeSourceJobID(res); sourceJobID != "" {
+				_ = h.markDeploymentRemoved(c.Request.Context(), sourceJobID)
+				_ = h.clearDeploymentAccountBridge(c.Request.Context(), sourceJobID)
+			}
+		}
 	}
 	response.Success(c, http.StatusOK, "Install job retrieved successfully", gin.H{"job": res})
 }
@@ -697,7 +943,7 @@ func (h *Handler) handleVPSPorts(c *gin.Context) {
 	}
 	syncErr := ""
 	if h.configured() {
-		if list, err := h.client.ListInstalls(c.Request.Context(), vpsID, "", "install"); err != nil {
+		if list, err := h.client.ListInstalls(c.Request.Context(), vpsID, "", "install", false); err != nil {
 			syncErr = err.Error()
 		} else {
 			used = mergeUsedPorts(used, orchestratorUsedPortsFromList(list))
@@ -821,7 +1067,7 @@ func (h *Handler) handleInstallAccount(c *gin.Context) {
 		return
 	}
 	if h.configured() {
-		list, err := h.client.ListInstalls(c.Request.Context(), req.VPSID, "", "install")
+		list, err := h.client.ListInstalls(c.Request.Context(), req.VPSID, "", "install", false)
 		if err != nil {
 			writeOrchError(c, err)
 			return
@@ -885,6 +1131,41 @@ func (h *Handler) handleInstallAccount(c *gin.Context) {
 	}
 
 	bridgeCfg := &BridgeConfig{Host: "0.0.0.0", Port: req.BridgePort, Mode: "production", APIKey: apiKey}
+	magic := bridge.DefaultMagic
+	if magic == 0 {
+		magic = 20260101
+	}
+	deviation := bridge.DefaultDeviationPoints
+	if deviation == 0 {
+		deviation = 20
+	}
+	comment := strings.TrimSpace(bridge.DefaultComment)
+	if comment == "" {
+		comment = "mt5bridge"
+	}
+	bridgeCfg.ExtraEnv = map[string]string{
+		"MT5_DEFAULT_MAGIC":            fmt.Sprintf("%d", magic),
+		"MT5_DEFAULT_DEVIATION_POINTS": fmt.Sprintf("%d", deviation),
+		"MT5_DEFAULT_COMMENT":          comment,
+	}
+	telegramToken, webhookSecret, err := h.bridges.NotifySecrets(c.Request.Context(), accountID)
+	if err != nil {
+		h.releaseDeployment(c.Request.Context(), reservationID)
+		h.logger.Error("failed to decrypt bridge notify secrets", "error", err, "account_id", accountID)
+		response.InternalServerError(c, "gagal menyiapkan konfigurasi notifikasi bridge")
+		return
+	}
+	notifyEnabled := bridge.NotifyEnabled
+	notifyCfg := &NotifyConfig{Enabled: &notifyEnabled}
+	if bridge.NotifyWebhookURL != nil {
+		notifyCfg.WebhookURL = strings.TrimSpace(*bridge.NotifyWebhookURL)
+	}
+	if bridge.NotifyTelegramChatID != nil {
+		notifyCfg.TelegramChatID = strings.TrimSpace(*bridge.NotifyTelegramChatID)
+	}
+	notifyCfg.TelegramToken = strings.TrimSpace(telegramToken)
+	notifyCfg.WebhookSecret = strings.TrimSpace(webhookSecret)
+	bridgeCfg.Notify = notifyCfg
 	installReq := InstallRequest{
 		VPSID:  req.VPSID,
 		Bridge: bridgeCfg,
@@ -1037,6 +1318,15 @@ func (h *Handler) handleBuildArtifacts(c *gin.Context) {
 		return
 	}
 	response.Success(c, http.StatusOK, "Artifacts build triggered successfully", gin.H{"result": res})
+}
+
+func rawBool(raw json.RawMessage, key string) bool {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return false
+	}
+	v, _ := m[key].(bool)
+	return v
 }
 
 func rawField(raw json.RawMessage, key string) string {

@@ -128,6 +128,61 @@ func (h *Handler) updateDeploymentStatus(ctx context.Context, jobID, status stri
 	return err
 }
 
+// deleteDeploymentsForVPS membersihkan registry deployment lokal setelah VPS
+// dihapus dari daftar orkestrator.
+func (h *Handler) deleteDeploymentsForVPS(ctx context.Context, vpsID string) error {
+	if h.db == nil || strings.TrimSpace(vpsID) == "" {
+		return nil
+	}
+	_, err := h.db.Exec(ctx, `DELETE FROM orchestrator_deployments WHERE vps_id = $1`, vpsID)
+	return err
+}
+
+// markDeploymentRemoved melepas registry deployment lokal untuk source job
+// install yang bridge-nya sudah/sedang dihapus lewat job remove_bridge.
+func (h *Handler) markDeploymentRemoved(ctx context.Context, sourceJobID string) error {
+	if h.db == nil || strings.TrimSpace(sourceJobID) == "" {
+		return nil
+	}
+	_, err := h.db.Exec(ctx, `
+		UPDATE orchestrator_deployments SET status = 'cancelled', updated_at = now()
+		WHERE job_id = $1 AND status NOT IN ('failed', 'cancelled')`, sourceJobID)
+	return err
+}
+
+// clearDeploymentAccountBridge menghapus konfigurasi bridge akun MT5 yang
+// terkait job install sumber setelah penghapusan paksa (tanpa agent).
+func (h *Handler) clearDeploymentAccountBridge(ctx context.Context, sourceJobID string) error {
+	if h.db == nil || strings.TrimSpace(sourceJobID) == "" {
+		return nil
+	}
+	rows, err := h.db.Query(ctx, `
+		SELECT DISTINCT mt5_account_id FROM orchestrator_deployments
+		WHERE job_id = $1 AND mt5_account_id IS NOT NULL`, sourceJobID)
+	if err != nil {
+		return err
+	}
+	var accountIDs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		accountIDs = append(accountIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, accountID := range accountIDs {
+		if h.bridges != nil {
+			_ = h.bridges.Delete(ctx, accountID)
+		}
+	}
+	return nil
+}
+
 // latestDeployment mencari job_id dan install_dir deployment terakhir akun
 // pada VPS tertentu, dipakai saat upload .env tanpa install_dir eksplisit.
 func (h *Handler) latestDeployment(ctx context.Context, vpsID string, accountID uuid.UUID) (jobID, installDir string, err error) {

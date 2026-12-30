@@ -93,6 +93,8 @@ func TestClientContract(t *testing.T) {
 			}
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"job_id":"job-1","status":"queued"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs" && r.URL.Query().Get("kind") == "remove_bridge":
+			_, _ = w.Write([]byte(`[{"job_id":"job-rm-1","vps_id":"vps-01","kind":"remove_bridge","status":"running","config":{"source_job_id":"job-1"},"updated_at":"2026-12-29T10:00:00Z"}]`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs":
 			if r.URL.Query().Get("vps_id") != "vps-01" || r.URL.Query().Get("kind") != "install" {
 				w.WriteHeader(422)
@@ -100,6 +102,23 @@ func TestClientContract(t *testing.T) {
 				return
 			}
 			_, _ = w.Write([]byte(`[{"job_id":"job-1","vps_id":"vps-01","vps_ip_address":"203.0.113.10","kind":"install","status":"succeeded","bridge_host":"0.0.0.0","bridge_port":12345,"install_dir":"C:\\mt5bridge\\acc-1","mt5_login":123456,"mt5_server":"Demo","created_at":"2026-12-26T00:00:00Z"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs/job-rm-1":
+			_, _ = w.Write([]byte(`{"job_id":"job-rm-1","vps_id":"vps-01","status":"running","config":{"kind":"remove_bridge","source_job_id":"job-1"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs/job-rm-1/events":
+			_, _ = w.Write([]byte(`[{"step":"queued","progress":0,"message":"antri"},{"step":"removing_bridge","progress":50,"message":"hapus folder"}]`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/vps/vps-01/bridge":
+			if r.URL.Query().Get("install_dir") != `C:\mt5\acc-1\bridge` {
+				w.WriteHeader(422)
+				_, _ = w.Write([]byte(`{"detail":"install_dir salah"}`))
+				return
+			}
+			if r.URL.Query().Get("force") == "true" {
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"job_id":null,"status":"removed","forced":true,"vps_id":"vps-01","install_dir":"C:\\mt5\\acc-1\\bridge","source_job_id":"job-1","message":"hapus paksa"}`))
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"job_id":"job-rm-1","status":"queued","vps_id":"vps-01","install_dir":"C:\\mt5\\acc-1\\bridge","source_job_id":"job-1","message":"antri"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs/job-1":
 			_, _ = w.Write([]byte(`{"job_id":"job-1","status":"running","vps_id":"vps-01"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/installs/job-1/events":
@@ -143,7 +162,7 @@ func TestClientContract(t *testing.T) {
 	if err != nil || created.AgentToken != "AGENT_SECRET" || created.IPAddress == nil || *created.IPAddress != "203.0.113.20" {
 		t.Fatalf("CreateVPS = %+v, %v", created, err)
 	}
-	installs, err := c.ListInstalls(ctx, "vps-01", "", "install")
+	installs, err := c.ListInstalls(ctx, "vps-01", "", "install", false)
 	if err != nil || len(installs) != 1 || installs[0].JobID != "job-1" || installs[0].BridgePort == nil || *installs[0].BridgePort != 12345 || installs[0].VPSIPAddress == nil {
 		t.Fatalf("ListInstalls = %+v, %v", installs, err)
 	}
@@ -175,6 +194,14 @@ func TestClientContract(t *testing.T) {
 	up, err := c.UploadVPSEnv(ctx, "vps-01", "mt5.env", "MT5_LOGIN=123\n", `C:\mt5bridge`)
 	if err != nil || !strings.Contains(string(up), "job-env-1") {
 		t.Fatalf("UploadVPSEnv = %s, %v", up, err)
+	}
+	removed, err := c.DeleteVPSBridge(ctx, "vps-01", `C:\mt5\acc-1\bridge`, false)
+	if err != nil || !strings.Contains(string(removed), "job-rm-1") {
+		t.Fatalf("DeleteVPSBridge = %s, %v", removed, err)
+	}
+	forced, err := c.DeleteVPSBridge(ctx, "vps-01", `C:\mt5\acc-1\bridge`, true)
+	if err != nil || !strings.Contains(string(forced), `"forced":true`) {
+		t.Fatalf("DeleteVPSBridge force = %s, %v", forced, err)
 	}
 	if _, err := c.GetManifest(ctx); err != nil {
 		t.Fatalf("GetManifest: %v", err)

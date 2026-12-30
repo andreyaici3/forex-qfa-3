@@ -313,6 +313,33 @@ func (s *BridgeService) Delete(
 	return nil
 }
 
+// NotifySecrets mengembalikan token Telegram dan secret webhook plaintext
+// untuk diteruskan ke orchestrator saat install bridge.
+func (s *BridgeService) NotifySecrets(
+	ctx context.Context,
+	accountID uuid.UUID,
+) (string, string, error) {
+	if _, err := s.findAccount(ctx, accountID); err != nil {
+		return "", "", err
+	}
+	bridge, err := s.bridgeRepository.FindByAccountID(ctx, accountID)
+	if err != nil {
+		return "", "", fmt.Errorf("find bridge: %w", err)
+	}
+	if bridge == nil {
+		return "", "", ErrBridgeNotFound
+	}
+	telegramToken, err := s.decryptOptional(bridge.NotifyTelegramTokenEncrypted)
+	if err != nil {
+		return "", "", err
+	}
+	webhookSecret, err := s.decryptOptional(bridge.NotifyWebhookSecretEncrypted)
+	if err != nil {
+		return "", "", err
+	}
+	return stringValue(telegramToken), stringValue(webhookSecret), nil
+}
+
 // RotateAPIKey replaces the bridge API key with a freshly generated one and
 // returns the new plaintext key once.
 func (s *BridgeService) RotateAPIKey(
@@ -444,6 +471,15 @@ func (s *BridgeService) EnsureDeploymentBridge(
 		}
 		bridge.Host = host
 		bridge.Port = port
+		changed = true
+	}
+	// Deployment selalu memakai port bridge yang sama untuk listen MT5.
+	if bridge.MT5Port != port {
+		bridge.MT5Port = port
+		changed = true
+	}
+	if strings.TrimSpace(bridge.Scheme) == "" {
+		bridge.Scheme = "http"
 		changed = true
 	}
 	if terminal != "" && (bridge.TerminalPath == nil || *bridge.TerminalPath != terminal) {
